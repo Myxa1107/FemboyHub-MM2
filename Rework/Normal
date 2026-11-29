@@ -2243,7 +2243,7 @@ local function spawnFollower(character)
 			AgentRadius = 2 * scale,
 			AgentHeight = 5 * scale,
 			AgentCanJump = true,
-			AgentCanClimb = true, -- лестницы (TrussPart)
+			AgentCanClimb = true,
 			WaypointSpacing = math.max(2, 4 * scale),
 			Costs = { Water = 20 }, -- вода проходима (плывём)
 		}
