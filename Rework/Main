@@ -462,7 +462,7 @@ do
     }
     local PING_FACTOR = 1
     local EXTRA_DELAY = 0.08
-    local MAX_PREDICT = 0.7
+    local MAX_PREDICT = 0.6
     local PING_SMOOTH = 8
     local ACC_TIME = 0.1
     local MAX_ACCEL = 250
