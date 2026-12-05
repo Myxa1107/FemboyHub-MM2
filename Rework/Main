@@ -2900,7 +2900,7 @@ do
     SaveManager:SetFolder("femboy.gg/cfgs")
     _L.Window = Library:CreateWindow({
         Title = "femboy.gg",
-        Footer = "Ver. 0.2.2 Public beta • t.me/femboy_ggs",
+        Footer = "Ver. 0.2.3 Public beta • t.me/femboy_ggs",
         Icon = "paw-print",
         NotifySide = "Right",
         Animations = {
