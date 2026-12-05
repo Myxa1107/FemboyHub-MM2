@@ -432,33 +432,27 @@ task.spawn(function()
 end)
 
 -- Predict
--- ===================== НАСТРОЙКИ =====================
-local TOGGLE_MARKER = false   -- красный маркер предсказания
-local INCLUDE_LOCAL = true   -- предсказывать и своего персонажа
-local AUTOTUNE = true        -- автоподбор параметров (false = всегда FIXED ниже)
-local DEBUG = false          -- печатать в Output выбранные параметры и среднюю ошибку
+local TOGGLE_MARKER = false
+local INCLUDE_LOCAL = true
+local AUTOTUNE = true
+local DEBUG = false
 
--- Фиксированные параметры: стартовые, а при AUTOTUNE = false постоянные
 local FIXED = { window = 0.18, accW = 0.5, turnW = 0.4 }
 
--- Время предсказания = пинг * PING_FACTOR + EXTRA_DELAY.
--- Пинг берётся сам (Data Ping, сглаженный). EXTRA_DELAY (задержка интерполяции чужих
--- персонажей) со стороны клиента измерить нельзя, это единственное значение, которое задаётся вручную.
 local PING_FACTOR = 1
-local EXTRA_DELAY = 0.08     -- сек
-local MAX_PREDICT = 0.6      -- максимум предсказания вперёд, сек
-local PING_SMOOTH = 8        -- сглаживание пинга (1/сек)
+local EXTRA_DELAY = 0.08     -- подбирай вручную в диапазоне 0.05–0.12
+local MAX_PREDICT = 0.6
+local PING_SMOOTH = 8
 
--- Физика предсказания
-local ACC_TIME = 0.1         -- как долго действует ускорение, сек
-local MAX_ACCEL = 250        -- ограничение ускорения, studs/сек^2
-local MAX_TURN = 6           -- ограничение скорости поворота траектории, рад/сек
-local MIN_SPEED = 1          -- ниже этой скорости считаем, что стоит, studs/сек
-local SIM_STEP = 1 / 30      -- шаг симуляции, сек
-local JUMP_VEL = 20          -- вертикальная скорость, выше которой считаем, что это прыжок
-local BODY_RADIUS = 1.2      -- радиус тела для проверки стен, studs
-local STEP_DOWN = 3          -- насколько вниз цепляемся за пол при ходьбе, studs
-local TELEPORT_DIST = 20     -- смещение за кадр дальше этого = телепорт, studs
+local ACC_TIME = 0.1
+local MAX_ACCEL = 250
+local MAX_TURN = 6
+local MIN_SPEED = 1
+local SIM_STEP = 1 / 30
+local JUMP_VEL = 20
+local BODY_RADIUS = 1.2
+local STEP_DOWN = 3
+local TELEPORT_DIST = 20
 
 -- Маркер
 local SMOOTHING = 150        -- сглаживание позиции маркера (больше = резче)
@@ -1411,27 +1405,156 @@ player.CharacterAdded:Connect(SpeedGlitchsetupCharacter)
 
 
 -- Fling
-
 local defaultDestroyHeight = workspace.FallenPartsDestroyHeight
 pcall(function()
 	workspace.FallenPartsDestroyHeight = -50000
 end)
 
 local activeFlingRunning = false
+local flingSessionId = 0
 local savedStartCFrame = nil
+local savedGhostLinearVel = nil
+local savedGhostAngularVel = nil
 
-local function applyHorizontalFling(character, pushDir, power, spinPower)
-	local horizVel = Vector3.new(pushDir.X * power, 0, pushDir.Z * power)
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.AssemblyLinearVelocity = horizVel
-			part.AssemblyAngularVelocity = spinPower > 0 and Vector3.new(0, spinPower, 0) or Vector3.zero
+local slamState = {
+	enabled = false,
+	ghost = false,
+	target = nil,
+	loc = CFrame.new()
+}
+
+local function getRootJoint(character)
+	if not character then return nil end
+	local myRoot = character:FindFirstChild("HumanoidRootPart")
+	if myRoot then
+		local joint = myRoot:FindFirstChild("Root") or myRoot:FindFirstChild("RootJoint")
+		if joint and joint:IsA("Motor6D") then
+			return joint
+		end
+	end
+	for _, desc in ipairs(character:GetDescendants()) do
+		if desc:IsA("Motor6D") and (desc.Name == "Root" or desc.Name == "RootJoint") then
+			return desc
+		end
+	end
+	return nil
+end
+
+local shakeDir = 1
+local ghostClone = nil
+local ghostParts = {}
+
+local function removeGhostClone()
+	table.clear(ghostParts)
+	if ghostClone then
+		ghostClone:Destroy()
+		ghostClone = nil
+	end
+end
+
+local function createGhostClone(char)
+	removeGhostClone()
+	if not char then return nil end
+
+	local oldArchivable = char.Archivable
+	char.Archivable = true
+	local clone = char:Clone()
+	char.Archivable = oldArchivable
+
+	if not clone then return nil end
+	clone.Name = "DesyncGhost"
+
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Humanoid") or desc:IsA("Tool") or desc:IsA("Sound") then
+			desc:Destroy()
+		elseif desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.Massless = true
+			desc.Material = Enum.Material.ForceField
+			if desc.Name == "HumanoidRootPart" then
+				desc.Transparency = 1
+			else
+				desc.Transparency = 0.5
+			end
+			ghostParts[#ghostParts + 1] = {
+				part = desc,
+				offset = desc.CFrame:ToObjectSpace(char:GetPivot())
+			}
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			desc.Transparency = 0.5
+		end
+	end
+
+	clone.Parent = workspace
+	return clone
+end
+
+local function moveGhostFast(targetCFrame)
+	if not ghostClone or not ghostClone.Parent then return end
+	for i = 1, #ghostParts do
+		local entry = ghostParts[i]
+		local part = entry.part
+		if part and part.Parent then
+			part.CFrame = targetCFrame * entry.offset
 		end
 	end
 end
 
-local function StopFling()
+local function hasInvisT()
+	return type(invisT) == "table"
+end
+
+local function setInvisEnabled(val)
+	if hasInvisT() then
+		invisT.enabled = val
+	end
+end
+
+local function saveInvisState()
+	if hasInvisT() then
+		invisT.fling = invisT.enabled
+	end
+end
+
+local function restoreInvisState()
+	if hasInvisT() and invisT.fling ~= nil then
+		invisT.enabled = invisT.fling
+	end
+end
+
+local function applyHorizontalFling(character, pushDir, power, spinPower)
+	local horizVel = Vector3.new(pushDir.X * power, 0, pushDir.Z * power)
+	for _, desc in ipairs(character:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.AssemblyLinearVelocity = horizVel
+			desc.AssemblyAngularVelocity = spinPower > 0 and Vector3.new(0, spinPower, 0) or Vector3.zero
+		end
+	end
+end
+
+local savedGhostCFrame = nil
+
+local function StopFling(immediate)
+	local wasGhost = slamState.ghost
+	local returnLinVel = savedGhostLinearVel
+	local returnAngVel = savedGhostAngularVel
+	local returnGhostCF = savedGhostCFrame or slamState.loc
+	savedGhostLinearVel = nil
+	savedGhostAngularVel = nil
+	savedGhostCFrame = nil
+
 	activeFlingRunning = false
+	slamState.enabled = false
+	slamState.ghost = false
+	slamState.target = nil
+	removeGhostClone()
+
+	local char = player.Character
+	local rj = getRootJoint(char)
+	if rj then rj.Enabled = true end
 
 	local endChar = player.Character
 	local endRoot = endChar and endChar:FindFirstChild("HumanoidRootPart")
@@ -1441,33 +1564,207 @@ local function StopFling()
 		camera.CameraSubject = endHumanoid
 	end
 	if endRoot and endRoot.Parent and savedStartCFrame then
-		applyHorizontalFling(endChar, Vector3.zero, 0, 0)
-		task.delay(0.05, function()
-			if endRoot and endRoot.Parent and savedStartCFrame then
-				endRoot.CFrame = savedStartCFrame
-				savedStartCFrame = nil
+		if wasGhost then
+			local targetReturnCFrame = returnGhostCF
+			savedStartCFrame = nil
+			local function applyGhostRestore()
+				if endRoot and endRoot.Parent and targetReturnCFrame then
+					endRoot.CFrame = targetReturnCFrame
+					if returnLinVel then
+						endRoot.AssemblyLinearVelocity = returnLinVel
+					end
+					if returnAngVel then
+						endRoot.AssemblyAngularVelocity = returnAngVel
+					end
+				end
+				if endHumanoid and endHumanoid.Parent then
+					endHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				end
+				restoreInvisState()
 			end
-			if endHumanoid and endHumanoid.Parent then
-				endHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			if immediate then
+				applyGhostRestore()
+			else
+				task.delay(0.05, applyGhostRestore)
 			end
-			if endChar and endChar.Parent then
-				applyHorizontalFling(endChar, Vector3.zero, 0, 0)
-				invisT.enabled = invisT.fling
+		else
+			applyHorizontalFling(endChar, Vector3.zero, 0, 0)
+			local targetReturnCFrame = savedStartCFrame
+			savedStartCFrame = nil
+			local function applyDefaultRestore()
+				if endRoot and endRoot.Parent and targetReturnCFrame then
+					endRoot.CFrame = targetReturnCFrame
+				end
+				if endHumanoid and endHumanoid.Parent then
+					endHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				end
+				if endChar and endChar.Parent then
+					applyHorizontalFling(endChar, Vector3.zero, 0, 0)
+					restoreInvisState()
+				end
 			end
-		end)
+			if immediate then
+				applyDefaultRestore()
+			else
+				task.delay(0.05, applyDefaultRestore)
+			end
+		end
 	end
 end
 
-local function flingPlayer(targetPlayer)
-	if activeFlingRunning then StopFling() return end
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local cachedPing = 0.05
+local lastPingUpdate = 0
+
+local function getCachedPing()
+	local now = os.clock()
+	if (now - lastPingUpdate) >= 0.25 then
+		lastPingUpdate = now
+		pcall(function()
+			cachedPing = player:GetNetworkPing()
+		end)
+	end
+	return cachedPing
+end
+
+-- Трекер паттернов движения + компенсация чужого флинга
+local function createPatternTracker()
+	return {
+		velHistory = {},
+		jumpTimestamps = {},
+		lastAirborne = false,
+		lastHorizDir = Vector3.zero,
+		strafeReversals = 0,
+		reversalWindowStart = os.clock(),
+		avgSpeed = 0,
+		bunnyHopFrequency = 0,
+		strafeJitter = 0,
+		lastValidPos = nil,
+		lastValidVel = Vector3.zero,
+		foreignFlingActive = false,
+		foreignFlingTimer = 0
+	}
+end
+
+local function updatePatternAndCompensate(tracker, targetRoot, targetHum, targetVel, dt)
+	local now = os.clock()
+	local pos = targetRoot.Position
+	local horizVel = Vector3.new(targetVel.X, 0, targetVel.Z)
+	local horizSpeed = horizVel.Magnitude
+	local totalSpeed = targetVel.Magnitude
+	local angSpeed = targetRoot.AssemblyAngularVelocity.Magnitude
+
+	-- 1. Детект и компенсация чужого флинга:
+	-- Если у цели аномальный всплеск скорости/вращения или телепорт-рывок от чужого флинга, но она ещё не улетела окончательно
+	local isForeignFlingSpike = (totalSpeed > 115 and totalSpeed <= 850) or (angSpeed > 35)
+	if tracker.lastValidPos then
+		local stepDist = (pos - tracker.lastValidPos).Magnitude
+		if stepDist > math.max(18, (tracker.avgSpeed + 25) * dt * 3.5) and totalSpeed > 95 then
+			isForeignFlingSpike = true
+		end
+	end
+
+	if isForeignFlingSpike then
+		tracker.foreignFlingActive = true
+		tracker.foreignFlingTimer = 0.22
+	elseif tracker.foreignFlingTimer > 0 then
+		tracker.foreignFlingTimer = math.max(0, tracker.foreignFlingTimer - dt)
+		if tracker.foreignFlingTimer == 0 then
+			tracker.foreignFlingActive = false
+		end
+	end
+
+	-- Сохраняем последнюю «адекватную» скорость и позицию до чужого флинга
+	if not tracker.foreignFlingActive then
+		tracker.lastValidPos = pos
+		tracker.lastValidVel = targetVel
+		tracker.avgSpeed = (tracker.avgSpeed == 0) and horizSpeed or (tracker.avgSpeed * 0.85 + horizSpeed * 0.15)
+	end
+
+	-- 2. Запоминаем паттерны прыжков (если человек прыгает туда-сюда / бхопит)
+	local targetState = targetHum:GetState()
+	local isAirborne = (targetHum.FloorMaterial == Enum.Material.Air)
+		and (targetState == Enum.HumanoidStateType.Jumping or targetState == Enum.HumanoidStateType.Freefall or math.abs(targetVel.Y) > 3)
+
+	if isAirborne and not tracker.lastAirborne then
+		tracker.jumpTimestamps[#tracker.jumpTimestamps + 1] = now
+	end
+	tracker.lastAirborne = isAirborne
+
+	-- Чистим старые прыжки старше 3 секунд
+	while #tracker.jumpTimestamps > 0 and (now - tracker.jumpTimestamps[1]) > 3.0 do
+		table.remove(tracker.jumpTimestamps, 1)
+	end
+	tracker.bunnyHopFrequency = #tracker.jumpTimestamps / 3.0
+
+	-- 3. Запоминаем паттерн стрейфов (резкие развороты влево-вправо / вперёд-назад)
+	if horizSpeed > 2 and not tracker.foreignFlingActive then
+		local dir = horizVel.Unit
+		if tracker.lastHorizDir.Magnitude > 0.5 then
+			local dot = dir:Dot(tracker.lastHorizDir)
+			if dot < -0.25 then
+				tracker.strafeReversals = tracker.strafeReversals + 1
+			end
+		end
+		tracker.lastHorizDir = dir
+	end
+
+	if (now - tracker.reversalWindowStart) >= 1.5 then
+		tracker.strafeJitter = math.clamp(tracker.strafeReversals / 4.0, 0, 1)
+		tracker.strafeReversals = 0
+		tracker.reversalWindowStart = now
+	end
+
+	-- Кольцевой буфер последних скоростей для оценки ускорения/смены направления
+	tracker.velHistory[#tracker.velHistory + 1] = {t = now, v = tracker.foreignFlingActive and tracker.lastValidVel or targetVel}
+	if #tracker.velHistory > 12 then
+		table.remove(tracker.velHistory, 1)
+	end
+
+	-- Выбираем эффективную скорость для предикта:
+	-- если по цели бьёт чужой флинг, демпфируем аномальный выброс и опираемся на её нормальный вектор + затухающий импульс
+	local effectiveVel = targetVel
+	if tracker.foreignFlingActive then
+		local dampedSpike = targetVel.Unit * math.min(totalSpeed * 0.28, 65)
+		effectiveVel = tracker.lastValidVel:Lerp(dampedSpike, 0.45)
+	end
+
+	return effectiveVel, isAirborne
+end
+
+local function flingPlayer(targetPlayer, useGhost)
+	-- Если повторно вызвали флинг на ту же цель и тем же режимом — просто выключаем
+	if activeFlingRunning and slamState.target == targetPlayer and slamState.ghost == (useGhost == true) then
+		StopFling(false)
+		return
+	end
 	if not targetPlayer then return end
 
+	-- Если уже запущен любой предыдущий флинг (включая гост-флинг на другую цель или переключение режима) —
+	-- мгновенно и чисто стопаем его со сбросом старого цикла и восстановлением состояния
+	if activeFlingRunning then
+		flingSessionId = flingSessionId + 1
+		StopFling(true)
+	end
+
+	flingSessionId = flingSessionId + 1
+	local mySession = flingSessionId
+
 	activeFlingRunning = true
-	invisT.fling = invisT.enabled
-	invisT.enabled = false
+	slamState.enabled = true
+	slamState.ghost = (useGhost == true)
+	slamState.target = targetPlayer
+
+	saveInvisState()
+	setInvisEnabled(false)
+
 	RunService.RenderStepped:Wait()
+	if not activeFlingRunning or mySession ~= flingSessionId then return end
 	RunService.RenderStepped:Wait()
-	RunService.RenderStepped:Wait()
+	if not activeFlingRunning or mySession ~= flingSessionId then return end
+
 	pcall(function()
 		workspace.FallenPartsDestroyHeight = -50000
 	end)
@@ -1475,20 +1772,30 @@ local function flingPlayer(targetPlayer)
 	local startChar = player.Character
 	local startRoot = startChar and startChar:FindFirstChild("HumanoidRootPart")
 	savedStartCFrame = startRoot and startRoot.CFrame
+	savedGhostLinearVel = startRoot and startRoot.AssemblyLinearVelocity
+	savedGhostAngularVel = startRoot and startRoot.AssemblyAngularVelocity
 
-	local movel = 0.1
 	local lastTargetSpeed = 0
-	local lastLookVec = nil
+	local cachedRootJoint = getRootJoint(startChar)
+	local lastJointChar = startChar
+	local tracker = createPatternTracker()
 
-	while activeFlingRunning do
+	while activeFlingRunning and mySession == flingSessionId do
 		local dt = RunService.Heartbeat:Wait()
+		if not activeFlingRunning or mySession ~= flingSessionId then
+			break
+		end
 		if dt <= 0 then dt = 0.016 end
-		invisT.enabled = false
-		local targetChar = targetPlayer and targetPlayer.Character
-		local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
-		local targetHumanoid = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+		setInvisEnabled(false)
 
-		if not (targetRoot and targetHumanoid) or targetHumanoid.Health <= 0 then
+		local char = player.Character
+		local targetChar = targetPlayer and targetPlayer.Character
+		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+		local myHum = char and char:FindFirstChildOfClass("Humanoid")
+		local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+		local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+
+		if not (targetRoot and targetHum) or targetHum.Health <= 0 then
 			break
 		end
 
@@ -1504,109 +1811,147 @@ local function flingPlayer(targetPlayer)
 			break
 		end
 
-		if camera then
-			camera.CameraSubject = targetHumanoid
-		end
-
-		local myChar = player.Character
-		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-
-		if not (myChar and myChar.Parent and myRoot and myRoot.Parent) then
+		if not (char and char.Parent and myRoot and myRoot.Parent and myHum and myHum.Health > 0) then
 			continue
 		end
 
-		local _, currentYRot, _ = myRoot.CFrame:ToEulerAnglesYXZ()
-
-		local lookVec = Vector3.new(targetRoot.CFrame.LookVector.X, 0, targetRoot.CFrame.LookVector.Z)
-		if lookVec.Magnitude > 0 then lookVec = lookVec.Unit end
-
-		local rightVec = Vector3.new(targetRoot.CFrame.RightVector.X, 0, targetRoot.CFrame.RightVector.Z)
-		if rightVec.Magnitude > 0 then rightVec = rightVec.Unit end
-
-		local turnSign = 0
-		local turnDelta = 0
-		local calculatedAngVel = 0
-
-		if lastLookVec and lookVec.Magnitude > 0 then
-			turnDelta = (lookVec - lastLookVec).Magnitude
-			turnSign = lastLookVec:Cross(lookVec).Y
-			calculatedAngVel = math.asin(math.clamp(turnSign, -1, 1)) / dt
+		if char ~= lastJointChar then
+			lastJointChar = char
+			cachedRootJoint = getRootJoint(char)
 		end
-		lastLookVec = lookVec
 
-		local physAngVel = targetRoot.AssemblyAngularVelocity.Y
-		local angVelY = math.abs(physAngVel) > math.abs(calculatedAngVel) and physAngVel or calculatedAngVel
-
-		local isTurningRight = (turnSign < -0.012) or (angVelY < -0.4)
-		local isTurningLeft = (turnSign > 0.012) or (angVelY > 0.4)
-		local isTurning = isTurningRight or isTurningLeft or (turnDelta > 0.015)
-
-		-- Всегда заходим сбоку и выбиваем в сторону
-		local offsetDir
-		if isTurningRight then
-			-- Цель поворачивается вправо -> стоим справа и выбиваем влево
-			offsetDir = rightVec
-		elseif isTurningLeft then
-			-- Цель поворачивается влево -> стоим слева и выбиваем вправо
-			offsetDir = -rightVec
+		if slamState.ghost then
+			if not ghostClone or not ghostClone.Parent then
+				ghostClone = createGhostClone(char)
+			end
 		else
-			-- По умолчанию (прямо или стоит) -> стоим с левого бока и выбиваем в сторону (вправо)
-			offsetDir = -rightVec
+			if ghostClone then
+				removeGhostClone()
+			end
+			if camera and camera.CameraSubject ~= targetHum then
+				camera.CameraSubject = targetHum
+			end
 		end
 
-		-- Вектор удара направлен строго перпендикулярно телу цели в сторону
-		local pushDir = -offsetDir
+		local savedVel = myRoot.AssemblyLinearVelocity
+		if savedVel.Magnitude < 0.01 then
+			savedVel = Vector3.new(0, 0.01, 0)
+			myRoot.AssemblyLinearVelocity = savedVel
+		end
+		local savedAngVel = myRoot.AssemblyAngularVelocity
 
-		local baseCenter
-		if targetSpeed > 1 or isTurning then
-			local myPing = 0.03
-			pcall(function() myPing = player:GetNetworkPing() end)
+		if slamState.ghost then
+			savedGhostLinearVel = savedVel
+			savedGhostAngularVel = savedAngVel
+		end
 
-			local basePredictionTime = (myPing * 1.5) + 0.015
-			local clampedVel = targetSpeed > 100 and (targetVel.Unit * 100) or targetVel
+		slamState.loc = myRoot.CFrame
 
-			local effectiveVel = clampedVel
-			if isTurning then
-				local predictedTurnAngle = math.clamp(angVelY * basePredictionTime * 1.0, -1.0, 1.0)
-				if targetSpeed > 2 then
-					effectiveVel = (CFrame.Angles(0, predictedTurnAngle, 0) * clampedVel) + (offsetDir * 3)
-				else
-					effectiveVel = (CFrame.Angles(0, predictedTurnAngle, 0) * lookVec * 10) + (offsetDir * 3)
+		-- Обновляем трекер паттернов и получаем скорректированную скорость с компенсацией чужого флинга
+		local effectiveVel, isAirborne = updatePatternAndCompensate(tracker, targetRoot, targetHum, targetVel, dt)
+
+		local myPing = getCachedPing()
+		local baseHorizPred = (myPing * 4.5) + 0.035
+
+		-- Адаптация горизонтального предикта под стрейфы (если человек мечется туда-сюда — урезаем упреждение, чтобы не пролетать мимо)
+		local strafeScale = 1.0 - (tracker.strafeJitter * 0.55)
+		local horizPredTime = baseHorizPred * strafeScale
+
+		-- Адаптация вертикального предикта под частые прыжки (бхоп / прыжки туда-сюда)
+		local bhopBoost = math.clamp(tracker.bunnyHopFrequency * 0.04, 0, 0.08)
+		local jumpPredTime = math.clamp((myPing * 2.2) + 0.04 + bhopBoost, 0.05, 0.34)
+
+		local clampedTargetVel = effectiveVel
+		if clampedTargetVel.Magnitude > 100 then
+			clampedTargetVel = clampedTargetVel.Unit * 100
+		end
+
+		local gravity = workspace.Gravity
+		local predY = 0
+		if isAirborne then
+			local rawJumpY = (clampedTargetVel.Y * jumpPredTime) - (0.5 * gravity * (jumpPredTime ^ 2))
+
+						if rawJumpY < 0 then
+				local hipOffset = (targetHum.HipHeight > 0 and targetHum.HipHeight or 2) + (targetRoot.Size.Y * 0.5)
+				rayParams.FilterDescendantsInstances = {char, targetChar}
+				local rayResult = workspace:Raycast(targetRoot.Position, Vector3.new(0, rawJumpY - hipOffset - 1, 0), rayParams)
+				if rayResult then
+					local maxDrop = (rayResult.Position.Y + hipOffset) - targetRoot.Position.Y
+					rawJumpY = math.max(rawJumpY, maxDrop)
 				end
 			end
 
-			local predictOffset = (effectiveVel * 2.8) * basePredictionTime
-			local posNoPredict = targetRoot.Position - (predictOffset * 0.01)
-			local posMaxPredict = targetRoot.Position + (predictOffset * 2.5)
-
-			local now = os.clock()
-			local horizontalSpeed = 6
-			local alpha = (math.sin(now * horizontalSpeed * math.pi * 2) + 1) * 0.5
-			baseCenter = posNoPredict:Lerp(posMaxPredict, alpha)
+			-- Убрал ограничение снизу (-8), чтобы предикт не обрывался при падении с высоты
+			-- Оставили только верхний лимит (7), чтобы не улетать слишком высоко при прыжках
+			predY = math.min(rawJumpY, 7) 
+		elseif tracker.bunnyHopFrequency > 0.65 then
+			-- Если человек серийно прыгает туда-сюда и только что коснулся земли — сразу закладываем следующий подскок
+			local predictedJumpVel = targetHum.JumpPower > 0 and targetHum.JumpPower or 50
+			local nextHopTime = math.min(jumpPredTime * 0.65, 0.14)
+			predY = math.clamp((predictedJumpVel * nextHopTime) - (0.5 * gravity * (nextHopTime ^ 2)), 0, 4.5)
 		else
-			baseCenter = targetRoot.Position
+			predY = clampedTargetVel.Y * horizPredTime * 0.15
 		end
 
-		local slamPos = Vector3.new(baseCenter.X, targetRoot.Position.Y, baseCenter.Z) + (offsetDir * 1.1)
-		local targetCFrame = CFrame.new(slamPos) * CFrame.Angles(0, currentYRot, 0)
+		local predOffset = Vector3.new(
+			clampedTargetVel.X * horizPredTime,
+			predY,
+			clampedTargetVel.Z * horizPredTime
+		)
 
-		myRoot.CFrame = targetCFrame
-		applyHorizontalFling(myChar, pushDir, 90000, 9999)
+		-- При чужом флинге дополнительно стягиваем позицию ближе к центру цели, чтобы сбить чужой импульс
+		if tracker.foreignFlingActive then
+			predOffset = predOffset * 0.5
+		end
+
+		shakeDir = -shakeDir
+		local shakeOffset = Vector3.zero
+		if clampedTargetVel.Magnitude > 1 then
+			local dir = clampedTargetVel.Unit
+			local yMult = isAirborne and 0.25 or 0
+			-- При активных стрейфах туда-сюда расширяем зону захвата тряски
+			local shakeRadius = 5 + (tracker.strafeJitter * 2.5)
+			shakeOffset = Vector3.new(dir.X, dir.Y * yMult, dir.Z) * (shakeRadius * shakeDir)
+		end
+
+		local slamPos = targetRoot.Position + predOffset + shakeOffset + Vector3.new(0, 1, 0)
+		local _, currentYRot, _ = slamState.loc:ToEulerAnglesYXZ()
+		local targetDesyncCFrame = CFrame.new(slamPos) * CFrame.Angles(0, currentYRot, 0)
+
+		if slamState.ghost and ghostClone then
+			moveGhostFast(targetDesyncCFrame)
+		end
+
+		if cachedRootJoint and cachedRootJoint.Parent then
+			cachedRootJoint.Enabled = false
+		end
+
+		myRoot.CFrame = targetDesyncCFrame
+		myRoot.AssemblyLinearVelocity = Vector3.new(savedVel.X, -50000, savedVel.Z)
+		myRoot.AssemblyAngularVelocity = savedAngVel
 
 		RunService.RenderStepped:Wait()
-		if myChar and myChar.Parent and myRoot and myRoot.Parent then
-			myRoot.CFrame = targetCFrame
-			applyHorizontalFling(myChar, pushDir, 90000, 9999)
+		if not activeFlingRunning or mySession ~= flingSessionId then
+			if cachedRootJoint and cachedRootJoint.Parent then
+				cachedRootJoint.Enabled = true
+			end
+			break
 		end
 
-		RunService.Stepped:Wait()
-		if myChar and myChar.Parent and myRoot and myRoot.Parent then
-			myRoot.CFrame = targetCFrame
-			applyHorizontalFling(myChar, Vector3.new(1, 0, 0), movel, 0)
-			movel = -movel
+		if myRoot and myRoot.Parent and slamState.ghost then
+			myRoot.CFrame = slamState.loc
+			myRoot.AssemblyLinearVelocity = savedVel
+			myRoot.AssemblyAngularVelocity = savedAngVel
+		end
+
+		if cachedRootJoint and cachedRootJoint.Parent then
+			cachedRootJoint.Enabled = true
 		end
 	end
-	StopFling()
+
+	if mySession == flingSessionId then
+		StopFling(false)
+	end
 end
 
 -- AutoGrab
@@ -2624,6 +2969,30 @@ local function StopWalkFling()
 	end
 end
 
+-- Hueooks
+
+local desynchook = nil
+desynchook = hookmetamethod(game, "__index", newcclosure(function(self, key)
+	if not checkcaller() and key == "CFrame" then
+		local char = (player and player.Character) or (localPlayer and localPlayer.Character)
+		local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+
+		if rootPart and self == rootPart then
+			-- 1. Приоритет: активный флинг с призраком (slamState)
+			if slamState and slamState.enabled and slamState.ghost then
+				return slamState.loc
+			end
+
+			-- 2. Резервный / базовый режим: invisT (с проверкой наличия таблицы)
+			if type(invisT) == "table" and invisT.enabled and invisT.loc then
+				return invisT.loc
+			end
+		end
+	end
+
+	return desynchook(self, key)
+end))
+
 -- Desync -- Invis
 
 RunService.Heartbeat:Connect(function()
@@ -2658,13 +3027,138 @@ RunService.Heartbeat:Connect(function()
 	end
 end)
 
-local desynchook = nil
-desynchook = hookmetamethod(game, "__index", newcclosure(function(self, key)
-    if invisT.enabled and not checkcaller() and key == "CFrame" and localPlayer.Character and self == localPlayer.Character.HumanoidRootPart then
-        return invisT.loc -- Возвращаем сохраненную позицию
-    end
-    return desynchook(self, key)
-end))
+-- Fake Knife
+
+local FakeKnifeEnabled = false -- Начальное состояние (true - включено, false - выключено)
+
+-- 1. СОЗДАНИЕ ШАБЛОНА НОЖА
+local FakeKnifeOnParams = {a = nil, b = nil, c = nil}
+FakeKnifeOnParams.a = Instance.new("Tool")
+FakeKnifeOnParams.a.Name = "FakeKnife"
+FakeKnifeOnParams.a.WorldPivot = CFrame.new(-14.458019256591797, -49.042118072509766, 129.27658081054688)
+FakeKnifeOnParams.a.TextureId = "rbxassetid://881057697"
+FakeKnifeOnParams.a.GripPos = Vector3.new(0, -1, -0.10000000149011612)
+FakeKnifeOnParams.a.Grip = CFrame.new(0, -1, -0.10000000149011612)
+
+FakeKnifeOnParams.b = Instance.new("Part")
+FakeKnifeOnParams.b.Name = "Handle"
+FakeKnifeOnParams.b.CFrame = CFrame.new(-14.458019256591797, -44, 129.27658081054688)
+FakeKnifeOnParams.b.BottomSurface = 0
+FakeKnifeOnParams.b.TopSurface = 0
+FakeKnifeOnParams.b.Size = Vector3.new(0.4000000059604645, 3, 0.699999988079071)
+FakeKnifeOnParams.b.Parent = FakeKnifeOnParams.a
+
+FakeKnifeOnParams.c = Instance.new("SpecialMesh")
+FakeKnifeOnParams.c.MeshId = "rbxassetid://121944778"
+FakeKnifeOnParams.c.TextureId = "rbxassetid://121944805"
+FakeKnifeOnParams.c.MeshType = 5
+FakeKnifeOnParams.c.Parent = FakeKnifeOnParams.b
+
+-- 2. ФУНКЦИЯ ПРИВЯЗКИ АНИМАЦИЙ И УДАРА К НОЖУ
+local function setupKnife(knife)
+	if not knife then return end
+
+	repeat
+		task.wait()
+	until player:HasAppearanceLoaded()
+
+	local char = player.Character or player.CharacterAdded:Wait()
+	local humanoid = char:WaitForChild("Humanoid")
+	local animator = humanoid:WaitForChild("Animator")
+
+	local anim1 = Instance.new("Animation")
+	anim1.AnimationId = "rbxassetid://2467567750"
+	local track1 = animator:LoadAnimation(anim1)
+
+	local anim2 = Instance.new("Animation")
+	anim2.AnimationId = "rbxassetid://1957890538"
+	local track2 = animator:LoadAnimation(anim2)
+
+	local Hitted = false
+	local KnifeHitting = false
+	local canDamage = false
+
+	knife.Activated:Connect(function()
+		if not FakeKnifeEnabled or KnifeHitting then return end
+		KnifeHitting = true
+		Hitted = false
+
+		if math.random(1, 2) == 1 then
+			track1:Play()
+		else
+			track2:Play()
+		end
+
+		task.wait(0.2)
+		canDamage = true
+		task.wait(0.45)
+		canDamage = false
+		KnifeHitting = false
+	end)
+
+	local handle = knife:WaitForChild("Handle")
+	handle.Touched:Connect(function(part)
+		if not FakeKnifeEnabled or not canDamage or Hitted then return end
+
+		local targetChar = part:FindFirstAncestorOfClass("Model")
+		if not targetChar or targetChar == player.Character then return end
+
+		local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
+		local targetPlayer = Players:GetPlayerFromCharacter(targetChar)
+
+		if targetHum and targetHum.Health > 0 and targetPlayer then
+			Hitted = true
+
+			local sound = Instance.new("Sound")
+			sound.SoundId = "rbxassetid://142247768"
+			sound.Parent = handle
+			sound.PlayOnRemove = true
+			sound:Destroy()
+			flingPlayer(targetPlayer, true)
+		end
+	end)
+end
+
+-- 3. УПРАВЛЕНИЕ ВЫДАЧЕЙ И УДАЛЕНИЕМ НОЖА
+local CurKnife = nil
+
+local function removeKnife()
+	if CurKnife then
+		CurKnife:Destroy()
+		CurKnife = nil
+	end
+end
+
+local function giveKnife()
+	removeKnife()
+	if not FakeKnifeEnabled then return end
+
+	task.wait(0.5)
+	-- Повторная проверка на случай, если нож выключили во время ожидания 0.5 сек
+	if not FakeKnifeEnabled then return end
+
+	CurKnife = FakeKnifeOnParams.a:Clone()
+	CurKnife.Parent = player:WaitForChild("Backpack")
+	setupKnife(CurKnife)
+end
+
+-- Функция для переключения (можно привязать к кнопке в UI или клавише)
+local function setFakeKnife(state)
+	FakeKnifeEnabled = state
+	if FakeKnifeEnabled then
+		if player.Character then
+			giveKnife()
+		end
+	else
+		removeKnife()
+	end
+end
+
+player.CharacterAdded:Connect(giveKnife)
+
+if player.Character and FakeKnifeEnabled then
+	giveKnife()
+end
 
 -- UI
 
@@ -2688,7 +3182,7 @@ SaveManager:SetFolder("femboy.gg/cfgs")
 
 local Window = Library:CreateWindow({
     Title = "femboy.gg",
-    Footer = "Ver. 0.2.2 Public beta • t.me/femboy_ggs",
+    Footer = "Ver. 0.2.3 Public beta • t.me/femboy_ggs",
     Icon = "paw-print",
     NotifySide = "Right",
     Animations = {
@@ -3553,10 +4047,12 @@ local function toggleShadersState(state)
         end
     end
 
-    if wshade then
+        if wshade then
         for _, item in ipairs(originalEffects) do
             if item.instance and item.instance.Parent then
-                if not item.instance:IsA("Atmosphere") and not item.instance:IsA("Sky") and not item.instance:IsA("Clouds") then
+                if item.instance:IsA("Sky") then
+                    item.instance.Parent = nil -- убираем родное небо игры при включении
+                elseif not item.instance:IsA("Atmosphere") and not item.instance:IsA("Clouds") then
                     item.instance.Enabled = false
                 end
             end
@@ -3679,7 +4175,7 @@ local function toggleShadersState(state)
                 atmosphere.Haze = light.jddfjsd
             end
         end)
-    else
+        else
         if renderConn then
             renderConn:Disconnect()
             renderConn = nil
@@ -3706,9 +4202,13 @@ local function toggleShadersState(state)
         cloud.Color = default.jghbjhgyfd
 
         for _, item in ipairs(originalEffects) do
-            if item.instance and item.instance.Parent then
-                for propName, propVal in pairs(item.props) do
-                    item.instance[propName] = propVal
+            if item.instance then
+                if item.instance:IsA("Sky") then
+                    item.instance.Parent = lg -- возвращаем родное небо при выключении
+                elseif item.instance.Parent then
+                    for propName, propVal in pairs(item.props) do
+                        item.instance[propName] = propVal
+                    end
                 end
             end
         end
@@ -3744,14 +4244,23 @@ ShadersTab:AddDropdown("ShaderPreset", {
     },
     Default = 1,
     Text = "Shader Preset",
-    Callback = function(Value)
+        Callback = function(Value)
         if Value == "default" then
             light = table.clone(default)
         elseif shadersData[Value] then
             light = table.clone(shadersData[Value])
         else
-            if Library and Library.Notify then
-            end
+            -- Если пресет еще качается при автолоде конфига — ждем его и применяем сразу как скачается
+            task.spawn(function()
+                while not shadersData[Value] do
+                    -- Если за время ожидания ты или конфиг выбрали другой пресет — выходим
+                    if Options and Options.ShaderPreset and Options.ShaderPreset.Value ~= Value then
+                        return
+                    end
+                    task.wait(0.1)
+                end
+                light = table.clone(shadersData[Value])
+            end)
         end
     end
 })
@@ -3771,8 +4280,32 @@ ShadersTab:AddDropdown("SkyboxPreset", {
     Default = 1,
     Text = "Skybox",
     Callback = function(Value)
+        local function applySky(data)
+            if not data then return end
+            cussky = {
+                bk = data.bk or data.SkyboxBk or defsky.bk,
+                dn = data.dn or data.SkyboxDn or defsky.dn,
+                ft = data.ft or data.SkyboxFt or defsky.ft,
+                lt = data.lt or data.SkyboxLf or defsky.lt,
+                rt = data.rt or data.SkyboxRt or defsky.rt,
+                up = data.up or data.SkyboxUp or defsky.up
+            }
+            sky.SkyboxBk, sky.SkyboxDn, sky.SkyboxFt = cussky.bk, cussky.dn, cussky.ft
+            sky.SkyboxLf, sky.SkyboxRt, sky.SkyboxUp = cussky.lt, cussky.rt, cussky.up
+        end
+
         if skyboxData[Value] then
-            cussky = skyboxData[Value]
+            applySky(skyboxData[Value])
+        else
+            task.spawn(function()
+                while not skyboxData[Value] do
+                    if Options and Options.SkyboxPreset and Options.SkyboxPreset.Value ~= Value then
+                        return
+                    end
+                    task.wait(0.1)
+                end
+                applySky(skyboxData[Value])
+            end)
         end
     end
 })
@@ -4311,6 +4844,14 @@ MiscTrollTab:AddToggle("WalkFlingToggle", {
 	end
 })
 
+MiscTrollTab:AddToggle("FakeKnifeToggle", {
+    Text = "Fake Knife",
+    Default = false,
+	Callback = function(state)
+		setFakeKnife(state)
+	end
+})
+
 local SelectedTarget = nil
 local PlayerCheckboxes = {}
 local IsUpdating = false
@@ -4586,7 +5127,7 @@ TargetInfoGroupBox:AddButton({
     Text = "Fling",
     Icon = "skull",
     Func = function()
-		flingPlayer(SelectedTarget)
+		flingPlayer(SelectedTarget, false)
     end
 }):AddButton({
     Text = "Troll",
