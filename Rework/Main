@@ -87,11 +87,12 @@ do
     Loading:SetCurrentStep(1)
     Loading:SetDescription("femboy.gg loaded!")
     Loading:Continue()
-    local Players = game:GetService("Players")
-    local LocalPlayer, player = Players.LocalPlayer, Players.LocalPlayer
+    _L.Players = game:GetService("Players")
+    local player
+    _L.LocalPlayer, player = _L.Players.LocalPlayer, _L.Players.LocalPlayer
     local CoreGui = game:GetService("CoreGui")
     local Workspace = game:GetService("Workspace")
-    local RunService = game:GetService("RunService")
+    _L.RunService = game:GetService("RunService")
     local Stats = game:GetService("Stats")
     local camera = workspace.CurrentCamera
     local TweenService = game:GetService("TweenService")
@@ -104,6 +105,7 @@ do
         loc = CFrame.new(),
         old = false,
         fling = false,
+        busy = false,
     }
     local UIS = game:GetService("UserInputService")
     local cachedMurderer = nil
@@ -178,14 +180,14 @@ do
         if playerDataReady then
             for playerName, data in pairs(playerData) do
                 if not data.Dead and not data.Killed and data.Role == "Murderer" then
-                    local plr = Players:FindFirstChild(playerName)
+                    local plr = _L.Players:FindFirstChild(playerName)
                     if plr and isAlive(plr) then
                         return plr
                     end
                 end
             end
         end
-        for _, plr in ipairs(Players:GetPlayers()) do
+        for _, plr in ipairs(_L.Players:GetPlayers()) do
             if isAlive(plr) and hasTool(plr, "Knife") then
                 return plr
             end
@@ -196,14 +198,14 @@ do
         if playerDataReady then
             for playerName, data in pairs(playerData) do
                 if not data.Dead and not data.Killed and (data.Role == "Sheriff" or data.Role == "Hero") then
-                    local plr = Players:FindFirstChild(playerName)
+                    local plr = _L.Players:FindFirstChild(playerName)
                     if plr and isAlive(plr) then
                         return plr
                     end
                 end
             end
         end
-        for _, plr in ipairs(Players:GetPlayers()) do
+        for _, plr in ipairs(_L.Players:GetPlayers()) do
             if isAlive(plr) and hasTool(plr, "Gun") then
                 return plr
             end
@@ -311,10 +313,10 @@ do
         if not _G.ESP.EnabledPlayers() then
             return 
         end
-        for _, plr in ipairs(Players:GetPlayers()) do
+        for _, plr in ipairs(_L.Players:GetPlayers()) do
             local __DARKLUA_CONTINUE_8 = false
             repeat
-                if plr == LocalPlayer then
+                if plr == _L.LocalPlayer then
                     __DARKLUA_CONTINUE_8 = true
                     break
                 end
@@ -352,10 +354,10 @@ do
         if not _G.ESP.EnabledPlayers() then
             return 
         end
-        for _, plr in ipairs(Players:GetPlayers()) do
+        for _, plr in ipairs(_L.Players:GetPlayers()) do
             local __DARKLUA_CONTINUE_10 = false
             repeat
-                if plr == LocalPlayer then
+                if plr == _L.LocalPlayer then
                     __DARKLUA_CONTINUE_10 = true
                     break
                 end
@@ -433,11 +435,11 @@ do
             end
         end)
     end
-    for _, plr in ipairs(Players:GetPlayers()) do
+    for _, plr in ipairs(_L.Players:GetPlayers()) do
         SetupPlayerTracking(plr)
     end
-    Players.PlayerAdded:Connect(SetupPlayerTracking)
-    Players.PlayerRemoving:Connect(function(p)
+    _L.Players.PlayerAdded:Connect(SetupPlayerTracking)
+    _L.Players.PlayerRemoving:Connect(function(p)
         if playerHighlights[p] then
             playerHighlights[p]:Destroy()
         end
@@ -451,728 +453,1877 @@ do
             RefreshAll()
         end
     end)
-    local TOGGLE_MARKER = false
-    local INCLUDE_LOCAL = true
-    local AUTOTUNE = true
-    local DEBUG = false
-    local FIXED = {
-        window = 0.18,
-        accW = 0.5,
-        turnW = 0.4,
+    local F = {
     }
-    local PING_FACTOR = 1
-    local EXTRA_DELAY = 0.08
-    local MAX_PREDICT = 0.6
-    local PING_SMOOTH = 8
-    local ACC_TIME = 0.1
-    local MAX_ACCEL = 250
-    local MAX_TURN = 6
-    local MIN_SPEED = 1
-    local SIM_STEP = 1 / 30
-    local JUMP_VEL = 20
-    local BODY_RADIUS = 1.2
-    local STEP_DOWN = 3
-    local TELEPORT_DIST = 20
-    local SMOOTHING = 150
-    local DIR_SMOOTH = 60
-    local WINDOWS = {
-        0.12,
-        0.18,
-        0.25,
-    }
-    local ACC_WEIGHTS = {
-        0,
-        0.5,
-        1,
-    }
-    local TURN_WEIGHTS = {
-        0,
-        0.4,
-        0.8,
-    }
-    local MAX_ERR = 10
-    local SAMPLE_INTERVAL = 0.05
-    local SCORE_RATE = 0.005
-    local MIN_SCORED = 300
-    local SELECT_INTERVAL = 1
-    local LEARN = true
-    local LEARN_MU = 0.08
-    local LEARN_MIN = 150
-    local LEARN_GAIN_MARGIN = 0.97
-    local LEARN_SCORE_RATE = 0.01
-    local LEARN_MAX_W = 40
-    local MAX_CORR_RATIO = 0.5
-    local PATTERN_MOVE_SPEED = 3
-    local REVERSE_ANGLE = 2.0
-    local SWITCH_MARGIN = 0.95
-    local HISTORY_MAX = math.max(table.unpack(WINDOWS)) + 0.05
-    local states = {
-    }
-    local markers = {
-    }
-    local markerFolder = Instance.new("Folder")
-    markerFolder.Name = "PredictMarkers"
-    markerFolder.Parent = workspace
-    local candidates = {
-    }
-    for wi, w in ipairs(WINDOWS) do
-        for _, a in ipairs(ACC_WEIGHTS) do
-            for _, tw in ipairs(TURN_WEIGHTS) do
-                table.insert(candidates, {
-                    wi = wi,
-                    window = w,
-                    accW = a,
-                    turnW = tw,
-                })
-            end
-        end
+    function F.uT(_, t, z, ...)
+        local c = table.pack(...)
+        table.move(c, 1, c.n, z + 1, t)
     end
-    local scores = {
+    function F.UT(_, t)
+        return table.unpack(t, 1, t.n)
+    end
+    local l = {
     }
-    local scoredCount = 0
-    local active = {
-        window = FIXED.window,
-        accW = FIXED.accW,
-        turnW = FIXED.turnW,
-    }
-    local activeIndex = nil
-    local lastSelect = 0
-    local N_FEAT = 7
-    local function newModel()
-        local m = {
-            n = 0,
-            wf = {
-            },
-            ws = {
-            },
+    local motion = l
+    do
+        local o = game:GetService("Players")
+        local V, p = game:GetService("RunService"), game:GetService("HttpService")
+        local i = game:GetService("CollectionService")
+        local k = o.LocalPlayer
+        local S = os.clock
+        local I = Vector3.new
+        local R = Vector3.zero
+        local Q = Vector3.yAxis
+        local Fo = math.sqrt
+        local so = math.atan2
+        local zo = math.sin
+        local Co = math.cos
+        local Lo = math.clamp
+        local vo = math.abs
+        local Do = math.max
+        local To = math.min
+        local no = 3.141592653589793
+        local xo = math.exp
+        local jo = math.log
+        local Ao, eo = Enum.HumanoidStateType, {
         }
-        for i = 1, N_FEAT do
-            m.wf[i] = 0
-            m.ws[i] = 0
-        end
-        return m
-    end
-    local globalModel = newModel()
-    local function getState(player)
-        local s = states[player]
-        if not s then
-            s = {
-                hist = {
-                },
-                queue = {
-                },
-                epoch = 0,
-                model = newModel(),
-                revCount = 0,
-                stopCount = 0,
-                meanRev = 1,
-                wasMoving = false,
-            }
-            states[player] = s
-        end
-        return s
-    end
-    function _L.getPing()
-        local item = Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
-        return item and item:GetValue() / 1000 or 0
-    end
-    local function wrapAngle(a)
-        return (a + math.pi) % (2 * math.pi) - math.pi
-    end
-    local function headingOf(v)
-        return math.atan2(v.X, v.Z)
-    end
-    local function buildRayParams()
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        local ignore = {
-            markerFolder,
+        eo[Ao.Jumping] = true
+        eo[Ao.Freefall] = true
+        local co = {
         }
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Character then
-                table.insert(ignore, p.Character)
-            end
-        end
-        params.FilterDescendantsInstances = ignore
-        return params
-    end
-    local function resetMotion(s)
-        table.clear(s.hist)
-        table.clear(s.queue)
-        s.epoch = s.epoch + 1
-        s.vel, s.acc, s.turn = nil, nil, nil
-        s.stableHead, s.lastRev, s.wasMoving = nil, nil, false
-        s.predPos, s.predDir = nil, nil
-    end
-    local function pushSample(s, now, pos)
-        local h = s.hist
-        local last = h[#h]
-        if last and (pos - last.pos).Magnitude > TELEPORT_DIST then
-            resetMotion(s)
-        end
-        table.insert(h, {
-            t = now,
-            pos = pos,
+        co[Ao.Jumping.Value] = true
+        co[Ao.Freefall.Value] = true
+        local ro = {
+        }
+        ro[Ao.Physics] = true
+        ro[Ao.PlatformStanding] = true
+        ro[Ao.Flying] = true
+        ro[Ao.Swimming] = true
+        ro[Ao.Ragdoll] = true
+        local Ko = 480
+        local Xo, yo = 0.008333333333333333, {
+        }
+        local Po = 0
+        local _o = RaycastParams.new()
+        _o.FilterType = Enum.RaycastFilterType.Exclude
+        _o.RespectCanCollide = true
+        local uo, wo, mo
+        local Eo = {
+        }
+        Eo.base = 0.09
+        Eo.learn = true
+        l.cfg = Eo
+        local bo = {
+        }
+        F:uT(bo, 0, 0.13, 0.165, 0.2, 0.24, "turn", "ring")
+        local Uo = {
+        }
+        F:uT(Uo, 0, "t", "cf", "pp", "vel", "ay", "md", "st")
+        local Wo = {
+        }
+        F:uT(Wo, 0, {
+            -1.8,
+            0.0725,
+        }, {
+            -0.9,
+            0.2443,
+        }, {
+            0,
+            0.3664,
+        }, {
+            0.9,
+            0.2443,
+        }, {
+            1.8,
+            0.0725,
         })
-        while #h > 2 and now - h[1].t > HISTORY_MAX do
-            table.remove(h, 1)
-        end
-    end
-    local function estimateMotion(h, window)
-        local n = #h
-        if n < 4 then
-            return nil
-        end
-        local last = h[n]
-        local startIdx = n
-        for i = 1, n do
-            if last.t - h[i].t <= window then
-                startIdx = i
-                break
-            end
-        end
-        if n - startIdx + 1 < 4 then
-            return nil
-        end
-        local first = h[startIdx]
-        local span = last.t - first.t
-        if span < window * 0.6 then
-            return nil
-        end
-        local midT = first.t + span / 2
-        local mid = first
-        for i = startIdx + 1, n do
-            if h[i].t >= midT then
-                mid = h[i]
-                break
-            end
-        end
-        local d1, d2 = mid.t - first.t, last.t - mid.t
-        if d1 < 0.03 or d2 < 0.03 then
-            return nil
-        end
-        local v1 = (mid.pos - first.pos) / d1
-        local v2 = (last.pos - mid.pos) / d2
-        local dtc = (d1 + d2) / 2
-        local acc = (v2 - v1) / dtc
-        if acc.Magnitude > MAX_ACCEL then
-            acc = acc.Unit * MAX_ACCEL
-        end
-        local vel = v2 + acc * (d2 / 2)
-        local f1 = Vector3.new(v1.X, 0, v1.Z)
-        local f2 = Vector3.new(v2.X, 0, v2.Z)
-        local turn = 0
-        if f1.Magnitude > MIN_SPEED and f2.Magnitude > MIN_SPEED then
-            turn = math.clamp(wrapAngle(headingOf(f2) - headingOf(f1)) / dtc, -MAX_TURN, MAX_TURN)
-        end
-        return vel, acc, turn
-    end
-    local function updateMotion(s)
-        local vel, acc, turn = estimateMotion(s.hist, active.window)
-        if vel then
-            s.vel, s.acc, s.turn = vel, acc, turn
-        end
-    end
-    local function groundDisplacement(vel, acc, turn, accW, turnW, T, walkSpeed)
-        local flat = Vector3.new(vel.X, 0, vel.Z)
-        local flatAcc = Vector3.new(acc.X, 0, acc.Z) * accW
-        local tr = turn * turnW
-        local cap = math.max(walkSpeed, flat.Magnitude)
-        local disp = Vector3.zero
-        local elapsed = 0
-        while elapsed < T do
-            local dt = math.min(SIM_STEP, T - elapsed)
-            elapsed = elapsed + dt
-            if elapsed <= ACC_TIME then
-                flat = flat + flatAcc * dt
-            end
-            if tr ~= 0 and flat.Magnitude > MIN_SPEED then
-                local ang = tr * dt
-                local c, sn = math.cos(ang), math.sin(ang)
-                flat = Vector3.new(flat.X * c + flat.Z * sn, 0, -flat.X * sn + flat.Z * c)
-            end
-            if flat.Magnitude > cap then
-                flat = flat.Unit * cap
-            end
-            disp = disp + flat * dt
-        end
-        return disp
-    end
-    local function isGroundedNormal(hum)
-        if hum.Sit or hum.FloorMaterial == Enum.Material.Air then
-            return false
-        end
-        local st = hum:GetState()
-        return st ~= Enum.HumanoidStateType.Climbing and st ~= Enum.HumanoidStateType.Swimming
-    end
-    local function updatePattern(s, now, dt)
-        local v = s.vel
-        if not v then
-            return 
-        end
-        local flat = Vector3.new(v.X, 0, v.Z)
-        local sp = flat.Magnitude
-        if sp >= PATTERN_MOVE_SPEED then
-            s.wasMoving = true
-            s.avgSpeed = s.avgSpeed and (s.avgSpeed + (sp - s.avgSpeed) * (1 - math.exp(-0.5 * dt))) or sp
-            local h = headingOf(flat)
-            if not s.stableHead then
-                s.stableHead = h
-            elseif math.abs(wrapAngle(h - s.stableHead)) > REVERSE_ANGLE then
-                if s.lastRev then
-                    local interval = now - s.lastRev
-                    if interval < 3 then
-                        s.meanRev = s.meanRev + (math.clamp(interval, 0.1, 2) - s.meanRev) * 0.2
-                    end
-                end
-                s.lastRev = now
-                s.revCount = s.revCount + 1
-                s.stableHead = h
-            else
-                s.stableHead = s.stableHead + wrapAngle(h - s.stableHead) * (1 - math.exp(-6 * dt))
-            end
-        elseif sp < MIN_SPEED and s.wasMoving then
-            s.wasMoving = false
-            s.stopCount = s.stopCount + 1
-        end
-    end
-    local function dotw(w, x)
-        local r = 0
-        for i = 1, N_FEAT do
-            r = r + w[i] * x[i]
-        end
-        return r
-    end
-    local function buildFeatures(s, walk, now)
-        local v = s.vel
-        if not v then
-            return nil
-        end
-        local flat = Vector3.new(v.X, 0, v.Z)
-        local sp = flat.Magnitude
-        if sp < MIN_SPEED then
-            return nil
-        end
-        local fwd = flat / sp
-        local side = Vector3.new(fwd.Z, 0, -fwd.X)
-        local a = s.acc or Vector3.zero
-        local sr = sp / math.max(walk, 1)
-        local phase = 0
-        if s.revCount >= 3 and s.lastRev then
-            phase = math.clamp((now - s.lastRev) / s.meanRev, 0, 2) - 1
-        end
-        local x = {
+        local Bo = {
+        }
+        F:uT(Bo, 0, {
+            0,
+            0,
+            0,
+            0.2,
+        }, {
             1,
-            sr,
-            a:Dot(fwd) / MAX_ACCEL,
-            a:Dot(side) / MAX_ACCEL,
-            (s.turn or 0) / MAX_TURN,
-            phase,
-            phase * sr,
+            0,
+            0,
+            0.1,
+        }, {
+            -1,
+            0,
+            0,
+            0.1,
+        }, {
+            0,
+            1,
+            0,
+            0.1,
+        }, {
+            0,
+            -1,
+            0,
+            0.1,
+        }, {
+            0,
+            0,
+            1,
+            0.1,
+        }, {
+            0,
+            0,
+            -1,
+            0.1,
+        }, {
+            0.7,
+            0.7,
+            0,
+            0.05,
+        }, {
+            -0.7,
+            0.7,
+            0,
+            0.05,
+        }, {
+            0.7,
+            -0.7,
+            0,
+            0.05,
+        }, {
+            -0.7,
+            -0.7,
+            0,
+            0.05,
+        })
+        local Jo = {
         }
-        return x, fwd, side
-    end
-    local function learnUpdate(m, L, actual)
-        local T = L.T
-        if T < 0.02 then
-            return 
-        end
-        local x = L.x
-        local cf, cs = dotw(m.wf, x), dotw(m.ws, x)
-        local corrected = L.base + (L.fwd * cf + L.side * cs) * T
-        local eB = math.min((actual - L.base).Magnitude, MAX_ERR)
-        local eC = math.min((actual - corrected).Magnitude, MAX_ERR)
-        m.n = m.n + 1
-        local r = math.max(LEARN_SCORE_RATE, 1 / m.n)
-        local ob, oc = m.eBase or eB, m.eCorr or eC
-        m.eBase = ob + (eB - ob) * r
-        m.eCorr = oc + (eC - oc) * r
-        local resid = actual - L.base
-        local ef = resid:Dot(L.fwd) / T - cf
-        local es = resid:Dot(L.side) / T - cs
-        local xx = 0.001
-        for i = 1, N_FEAT do
-            xx = xx + x[i] * x[i]
-        end
-        for i = 1, N_FEAT do
-            m.wf[i] = math.clamp(m.wf[i] + LEARN_MU * ef * x[i] / xx, -LEARN_MAX_W, LEARN_MAX_W)
-            m.ws[i] = math.clamp(m.ws[i] + LEARN_MU * es * x[i] / xx, -LEARN_MAX_W, LEARN_MAX_W)
-        end
-    end
-    local function modelUsable(m)
-        return m.n >= LEARN_MIN and m.eBase ~= nil and m.eCorr ~= nil and m.eCorr < m.eBase * LEARN_GAIN_MARGIN
-    end
-    local function learnedCorrection(s, hum, now, T)
-        if not LEARN or not s.vel or not isGroundedNormal(hum) then
-            return nil
-        end
-        local x, fwd, side = buildFeatures(s, hum.WalkSpeed, now)
-        if not x then
-            return nil
-        end
-        local best = nil
-        if modelUsable(s.model) then
-            best = s.model
-        end
-        if modelUsable(globalModel) and (not best or globalModel.eCorr < best.eCorr) then
-            best = globalModel
-        end
-        if not best then
-            return nil
-        end
-        local corr = (fwd * dotw(best.wf, x) + side * dotw(best.ws, x)) * T
-        local speed = Vector3.new(s.vel.X, 0, s.vel.Z).Magnitude
-        local lim = MAX_CORR_RATIO * speed * T
-        if corr.Magnitude > lim and corr.Magnitude > 0 then
-            corr = corr.Unit * lim
-        end
-        return corr
-    end
-    local function logShadow(s, hum, upper, now, T)
-        if s.nextSample and now < s.nextSample then
-            return 
-        end
-        s.nextSample = now + SAMPLE_INTERVAL
-        if not isGroundedNormal(hum) then
-            return 
-        end
-        local est = {
+        Jo.Head = true
+        Jo.UpperTorso = true
+        Jo.LowerTorso = true
+        Jo.Torso = true
+        local fo = {
         }
-        for wi, w in ipairs(WINDOWS) do
-            local v, a, tr = estimateMotion(s.hist, w)
-            if not v then
+        fo.LeftUpperArm = true
+        fo.LeftLowerArm = true
+        fo.LeftHand = true
+        fo.RightUpperArm = true
+        fo.RightLowerArm = true
+        fo.RightHand = true
+        fo.LeftUpperLeg = true
+        fo.LeftLowerLeg = true
+        fo.LeftFoot = true
+        fo.RightUpperLeg = true
+        fo.RightLowerLeg = true
+        fo.RightFoot = true
+        fo["Left Arm"] = true
+        fo["Right Arm"] = true
+        fo["Left Leg"] = true
+        fo["Right Leg"] = true
+        local Mo = {
+        }
+        Mo.lo = -0.1
+        Mo.step = 0.01
+        Mo.n = 51
+        Mo.ll = {
+        }
+        Mo.mean = Eo.base
+        Mo.sd = 0.05
+        Mo.jit = 0.03
+        Mo.shots = 0
+        Mo.acc = {
+            1,
+            2,
+        }
+        for Go = 1, Mo.n, 1 do
+            Mo.ll[Go] = 0
+        end
+        l.cal = Mo
+        local Go, go = {
+        }, {
+        }
+        local function ao(Ho)
+            return I(Ho.X, 0, Ho.Z)
+        end
+        local function Ho(to)
+            local No = #to.t
+            if No <= Ko + 120 then
                 return 
             end
-            est[wi] = {
-                v = v,
-                a = a,
-                tr = tr,
+            local Oo = No - Ko
+            for Ko, ho in Uo, nil, nil do
+                Ko = to[ho]
+                table.move(Ko, Oo + 1, No, 1)
+                for to = No - Oo + 1, No, 1 do
+                    Ko[to] = nil
+                end
+            end
+        end
+        local function Ko(to)
+            for No, No in to.links, nil, nil do
+                No:Disconnect()
+            end
+            table.clear(to.links)
+        end
+        local function to(Yo, No)
+            local ho = yo[Yo]
+            if ho then
+
+            else
+                ho = {
+                    t = {
+                    },
+                    cf = {
+                    },
+                    pp = {
+                    },
+                    vel = {
+                    },
+                    ay = {
+                    },
+                    md = {
+                    },
+                    st = {
+                    },
+                    links = {
+                    },
+                    evq = {
+                    },
+                    res = {
+                    },
+                    ws = {
+                    },
+                    dl = {
+                    },
+                    body = {
+                    },
+                    lerr = {
+                    },
+                    lw = {
+                    },
+                    pick = 2,
+                    lag = 0.165,
+                    spd = 16,
+                    jump = 50,
+                    hop = 0,
+                    ev_at = 0,
+                    lag_at = 0,
+                    track_at = 0,
+                    body_at = 0,
+                    reach = 3,
+                    cy_at = 0,
+                }
+                yo[Yo] = ho
+            end
+            Ko(ho)
+            for lo, lo in Uo, nil, nil do
+                table.clear(ho[lo])
+            end
+            Yo = {
+                ho.evq,
+                ho.res,
+                ho.body,
             }
+            for lo, lo in Yo, nil, nil do
+                table.clear(lo)
+            end
+            for Oo = 1, #bo, 1 do
+                ho.lerr[Oo], ho.lw[Oo] = 0, 0
+            end
+            ho.char, ho.hum, ho.root, ho.part, ho.air_at, ho.body_at, ho.clamped, ho.ev_at, ho.hop, ho.lag, ho.spd, ho.pick, ho.cy_at, ho.cy = No, nil, nil, nil, nil, 0, false, 0, 0, 0.165, 16, 2, 0, nil
+            Yo = No:FindFirstChildOfClass("Humanoid")
+            local Oo = Yo and Yo.RootPart
+            if not (Oo) then
+                return nil
+            end
+            ho.hum, ho.root = Yo, Oo
+            ho.part = No:FindFirstChild("UpperTorso") or No:FindFirstChild("Torso") or Oo
+            return ho
         end
-        local mid = est[math.ceil(#WINDOWS / 2)].v
-        if Vector3.new(mid.X, 0, mid.Z).Magnitude < MIN_SPEED then
-            return 
-        end
-        local walk = hum.WalkSpeed
-        local preds = table.create(#candidates)
-        for i, c in ipairs(candidates) do
-            local e = est[c.wi]
-            preds[i] = groundDisplacement(e.v, e.a, e.tr, c.accW, c.turnW, T, walk)
-        end
-        local learn = nil
-        if LEARN and s.vel then
-            local x, fwd, side = buildFeatures(s, walk, now)
-            if x then
-                local base = groundDisplacement(s.vel, s.acc or Vector3.zero, s.turn or 0, active.accW, active.turnW, T, walk)
-                learn = {
-                    x = x,
-                    fwd = fwd,
-                    side = side,
-                    base = base,
-                    T = T,
+        local function Yo(No)
+            local Oo, ho = k.Character, uo
+            if ho ~= No.char or wo ~= Oo then
+                uo, wo = No.char, Oo
+                _o.FilterDescendantsInstances = {
+                    No.char,
+                    Oo,
                 }
             end
-        end
-        table.insert(s.queue, {
-            due = now + T,
-            start = upper.Position,
-            preds = preds,
-            learn = learn,
-            epoch = s.epoch,
-        })
-    end
-    local function scoreQueue(s, hum, upper, now)
-        local q = s.queue
-        while q[1] and now >= q[1].due do
-            local e = table.remove(q, 1)
-            if e.epoch == s.epoch and isGroundedNormal(hum) then
-                local p = upper.Position
-                local actual = Vector3.new(p.X - e.start.X, 0, p.Z - e.start.Z)
-                scoredCount = scoredCount + 1
-                local rate = math.max(SCORE_RATE, 1 / scoredCount)
-                for i, d in ipairs(e.preds) do
-                    local err = math.min((actual - d).Magnitude, MAX_ERR)
-                    local old = scores[i] or err
-                    scores[i] = old + (err - old) * rate
-                end
-                if e.learn then
-                    learnUpdate(s.model, e.learn, actual)
-                    learnUpdate(globalModel, e.learn, actual)
-                end
+            ho = No.root.CollisionGroup
+            if mo ~= ho then
+                mo = ho
+                _o.CollisionGroup = ho
             end
         end
-    end
-    local function selectBest(now)
-        if not AUTOTUNE then
-            return 
-        end
-        if now - lastSelect < SELECT_INTERVAL or scoredCount < MIN_SCORED then
-            return 
-        end
-        lastSelect = now
-        local bestI, bestScore = nil, math.huge
-        for i = 1, #candidates do
-            local sc = scores[i]
-            if sc and sc < bestScore then
-                bestI, bestScore = i, sc
-            end
-        end
-        if not bestI then
-            return 
-        end
-        if activeIndex and scores[activeIndex] and bestScore >= scores[activeIndex] * SWITCH_MARGIN then
-            return 
-        end
-        activeIndex = bestI
-        local c = candidates[bestI]
-        active = {
-            window = c.window,
-            accW = c.accW,
-            turnW = c.turnW,
-        }
-        if DEBUG then
-            print(string.format("[Predict] window=%.2f acc=%.1f turn=%.1f  ошибка=%.2f studs (замеров: %d)", c.window, c.accW, c.turnW, bestScore, scoredCount))
-        end
-    end
-    _G.GetPredictStats = function()
-        return active, activeIndex and scores[activeIndex] or nil, scoredCount
-    end
-    local function simulate(s, hum, upper, T, params)
-        local pos = upper.Position
-        local vel = s.vel or Vector3.zero
-        local flat = Vector3.new(vel.X, 0, vel.Z)
-        local vy = vel.Y
-        local acc = s.acc or Vector3.zero
-        local flatAcc = Vector3.new(acc.X, 0, acc.Z) * active.accW
-        local turn = (s.turn or 0) * active.turnW
-        local gravity = workspace.Gravity
-        local grounded = hum.FloorMaterial ~= Enum.Material.Air
-        local state = hum:GetState()
-        if hum.Sit or state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming then
-            return pos + vel * T, flat
-        end
-        if grounded then
-            local groundHit = workspace:Raycast(pos, Vector3.new(0, -20, 0), params)
-            if groundHit then
-                s.offset = pos.Y - groundHit.Position.Y
-            end
-        end
-        local offset = s.offset or (hum.HipHeight + 1)
-        if grounded and vy > JUMP_VEL then
-            grounded = false
-        elseif grounded then
-            vy = 0
-        end
-        local speedCap = math.max(hum.WalkSpeed, flat.Magnitude)
-        local elapsed = 0
-        while elapsed < T do
-            local dt = math.min(SIM_STEP, T - elapsed)
-            elapsed = elapsed + dt
-            if grounded then
-                if elapsed <= ACC_TIME then
-                    flat = flat + flatAcc * dt
+        local function uo(wo, mo)
+            local No, Oo = wo.t, wo.cf
+            local ho, lo, Zo, qo, oo, Vo, po, io, ko, So, Io, Ro, Qo, Fw, sw, zw, Cw, Lw = No[mo], Oo[mo].Position, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+            for vw = mo, 1, -1 do
+                wo = No[vw] - ho
+                if wo < -0.15 then
+                    break
                 end
-                if turn ~= 0 and flat.Magnitude > MIN_SPEED then
-                    local ang = turn * dt
-                    local c, sn = math.cos(ang), math.sin(ang)
-                    flat = Vector3.new(flat.X * c + flat.Z * sn, 0, -flat.X * sn + flat.Z * c)
+                local Dw = Oo[vw].Position - lo
+                if wo >= -0.07 then
+                    Zo = Zo + 1
+                    qo = qo + wo
+                    oo = oo + wo * wo
+                    Vo = Vo + Dw.X
+                    po = po + Dw.Z
+                    io = io + wo * Dw.X
+                    ko = ko + wo * Dw.Z
                 end
-                if flat.Magnitude > speedCap then
-                    flat = flat.Unit * speedCap
-                end
+                local Tw = wo * wo
+                So = So + 1
+                Io = Io + wo
+                Ro = Ro + Tw
+                Qo = Qo + Tw * wo
+                Fw = Fw + Tw * Tw
+                sw = sw + Dw.Y
+                zw = zw + wo * Dw.Y
+                Cw, Lw = Cw + Tw * Dw.Y, vw
             end
-            local step = flat * dt
-            local dist = step.Magnitude
-            if dist > 0.0001 then
-                local dir = step / dist
-                local hit = workspace:Raycast(pos, dir * (dist + BODY_RADIUS), params)
-                if hit and math.abs(hit.Normal.Y) < 0.7 then
-                    local allowed = math.max(0, hit.Distance - BODY_RADIUS)
-                    pos = pos + dir * math.min(dist, allowed)
-                    local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
-                    if n.Magnitude > 0.001 then
-                        n = n.Unit
-                        local into = flat:Dot(n)
-                        if into < 0 then
-                            flat = flat - n * into
-                        end
+            local wo, vw, Dw, Tw, nw = 0, 0, 0, 0, Zo * oo - qo * qo
+            if Zo >= 3 and nw > 1e-10 then
+                wo, vw = (Zo * io - qo * Vo) / nw, (Zo * ko - qo * po) / nw
+            else
+                if Lw then
+                    if Lw < mo then
+                        local Zo, qo = lo - Oo[Lw].Position, ho - No[Lw]
+                        local oo, Vo = Zo.X / qo, Zo.Z / qo
+                        wo, vw = oo, Vo
                     end
-                else
-                    pos = pos + step
                 end
             end
-            if grounded then
-                local hit = workspace:Raycast(pos, Vector3.new(0, -(offset + STEP_DOWN), 0), params)
-                if hit then
-                    pos = Vector3.new(pos.X, hit.Position.Y + offset, pos.Z)
-                    vy = 0
-                else
-                    grounded = false
-                    vy = 0
+            nw = So * (Ro * Fw - Qo * Qo) - Io * (Io * Fw - Qo * Ro) + Ro * (Io * Qo - Ro * Ro)
+            if So >= 5 and vo(nw) > 1e-14 then
+                Dw, Tw = (So * (zw * Fw - Qo * Cw) - sw * (Io * Fw - Qo * Ro) + Ro * (Io * Cw - zw * Ro)) / nw, 2 * (So * (Ro * Cw - zw * Qo) - Io * (Io * Cw - zw * Ro) + sw * (Io * Qo - Ro * Ro)) / nw
+            else
+                Dw = (Lw and {
+                    (Lw < mo and {
+                        ((lo.Y - Oo[Lw].Position.Y) / (ho - No[Lw])),
+                    } or {
+                        Dw,
+                    })[1],
+                } or {
+                    Dw,
+                })[1]
+            end
+            return I(wo, Dw, vw), Tw
+        end
+        local function wo(mo)
+            return mo.vel[#mo.vel] or R
+        end
+        local function mo(No)
+            local Oo = No.Character
+            if Oo then
+                if not (Oo.Parent) then
+                    return nil
                 end
             else
-                vy = vy - gravity * dt
-                local dy = vy * dt
-                if vy <= 0 then
-                    local hit = workspace:Raycast(pos, Vector3.new(0, -(-dy + offset + 0.1), 0), params)
-                    if hit then
-                        pos = Vector3.new(pos.X, hit.Position.Y + offset, pos.Z)
-                        vy = 0
-                        grounded = true
-                    else
-                        pos = pos + Vector3.new(0, dy, 0)
+                return nil
+            end
+            local ho = yo[No]
+            if ho then
+                if ho.char == Oo then
+                    if ho.hum then
+                        if ho.hum.Parent then
+                            if ho.root.Parent then
+                                if ho.part.Parent == Oo then
+                                    return ho
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return to(No, Oo)
+        end
+        l.hist = mo
+        Ao, _ = "PlayerRemoving", function(to)
+            local No = yo[to]
+            if No then
+                Ko(No)
+                yo[to] = nil
+            end
+        end
+        o[Ao]:Connect(_)
+        local Ao
+        local to = V.Heartbeat:Connect(function()
+            local No = S()
+            if No - Po < Xo then
+                return 
+            end
+            Po = No
+            for Xo, Po in o:GetPlayers() do
+                if Po ~= k then
+                    Xo = mo(Po)
+                    if Xo and Xo.hum.Health > 0 then
+                        local o, Po = Xo.root.CFrame, #Xo.t
+                        if Po > 0 then
+                            local Oo = (o.Position - Xo.cf[Po].Position).Magnitude
+                            if Oo > 8 then
+                                if Oo > 300 * (No - Xo.t[Po]) then
+                                    for Oo, Oo in Uo, nil, nil do
+                                        table.clear(Xo[Oo])
+                                    end
+                                    table.clear(Xo.evq)
+                                    Po = 0
+                                end
+                            end
+                        end
+                        Po = Po + 1
+                        Xo.t[Po] = No
+                        Xo.cf[Po] = o
+                        Xo.pp[Po] = Xo.part.Position
+                        Xo.md[Po] = Xo.hum.MoveDirection
+                        Xo.st[Po] = Xo.hum:GetState().Value
+                        Xo.vel[Po], Xo.ay[Po] = uo(Xo, Po)
+                        Ho(Xo)
+                    end
+                end
+            end
+            for o = #go, 1, -1 do
+                local Xo = go[o]
+                local Po = Xo.root
+                if No < Xo.stop and Po.Parent then
+                    local uo = Xo.ts
+                    if No > (uo[#uo] or -1) then
+                        uo[#uo + 1] = No
+                        Xo.cs[#Xo.cs + 1] = Po.CFrame
                     end
                 else
-                    local hit = workspace:Raycast(pos, Vector3.new(0, dy + 1.5, 0), params)
-                    if hit then
-                        vy = 0
-                    else
-                        pos = pos + Vector3.new(0, dy, 0)
+                    table.remove(go, o)
+                    pcall(Ao, Xo)
+                end
+            end
+        end)
+        l.stop = function()
+            if to then
+                to:Disconnect()
+                to = nil
+            end
+            for V, V in yo, nil, nil do
+                Ko(V)
+            end
+            table.clear(yo)
+            table.clear(Go)
+            table.clear(go)
+        end
+        local function o(V, Ko)
+            local Xo = V.t
+            V = #Xo
+            if V == 0 then
+                return nil
+            end
+            if Ko >= Xo[V] then
+                return V
+            end
+            if Ko <= Xo[1] then
+                return 1
+            end
+            local yo, Po = V, 1
+            while true do
+                local V, uo = yo - Po, 1
+                if not (V > uo) then
+                    break
+                end
+                uo = (Po + yo) // 2
+                if Xo[uo] <= Ko then
+                    Po = uo
+                else
+                    yo = uo
+                end
+            end
+            return Po
+        end
+        local function V(Ko, Xo)
+            local yo, Po = Ko.t, Ko.pp
+            local uo = #yo
+            if uo == 0 then
+                return nil
+            end
+            if Xo >= yo[uo] then
+                return Po[uo]
+            end
+            if Xo <= yo[1] then
+                return Po[1]
+            end
+            uo = o(Ko, Xo)
+            local Uo, Ho, to = yo[uo], Po[uo], Po[uo + 1]
+            Ko = (Xo - Uo) / Do(yo[uo + 1] - Uo, 1e-06)
+            return Ho:Lerp(to, Ko)
+        end
+        local function Ko(Xo, yo, Po)
+            Yo(Xo)
+            Xo = workspace:Raycast(I(yo.X, Po + 0.5, yo.Z), I(0, -120, 0), _o)
+            return Xo and Xo.Position.Y
+        end
+        local function Xo(yo)
+            local Po = S()
+            if Po - yo.cy_at > 0.03 then
+                yo.cy_at = Po
+                yo.cy = Ko(yo, yo.root.Position, yo.part.Position.Y)
+            end
+            return yo.cy
+        end
+        local function yo(Po, uo, Uo, Ho)
+            if Ho <= Uo + 0.3 then
+                return Ho
+            end
+            Yo(Po)
+            Po = workspace:Raycast(I(uo.X, Uo, uo.Z), I(0, Ho - Uo + 2, 0), _o)
+            if Po then
+                return To(Ho, Do(Uo, Po.Position.Y - 2))
+            end
+            return Ho
+        end
+        local function Po(uo)
+            local Ho, to, No = uo.t, uo.md, uo.vel
+            local Oo, ho = #Ho, {
+            }
+            for lo = Oo, 1, -3 do
+                if Ho[Oo] - Ho[lo] > 1 then
+                    break
+                end
+                local Ho = to[lo]
+                if Ho.X * Ho.X + Ho.Z * Ho.Z > 0.25 then
+                    local Ho = No[lo]
+                    ho[#ho + 1] = Fo(Ho.X * Ho.X + Ho.Z * Ho.Z)
+                end
+            end
+            if #ho < 6 then
+                uo.spd = uo.hum.WalkSpeed
+                return 
+            end
+            table.sort(ho)
+            uo.spd = Do(ho[math.floor(#ho * 0.6) + 1] or ho[#ho], uo.hum.WalkSpeed)
+        end
+        local function uo(Uo)
+            local Ho, to, No = Uo.t, Uo.st, Uo.vel
+            local Oo = #Ho
+            for ho = Do(2, Oo - 300), Oo - 1, 1 do
+                local lo = Ho[ho]
+                if lo > Uo.ev_at then
+                    local Zo, qo = co[to[ho - 1]], co[to[ho]]
+                    if qo and not Zo then
+                        if Ho[Oo] - lo < 0.4 then
+                            break
+                        end
+                        local oo = 0
+                        for Vo = ho, Oo, 1 do
+                            if Ho[Vo] - lo > 0.4 then
+                                break
+                            end
+                            oo = (No[Vo].Y > oo and {
+                                No[Vo].Y,
+                            } or {
+                                oo,
+                            })[1]
+                        end
+                        if oo > 20 then
+                            Uo.jump = Uo.jump * 0.6 + oo * 0.4
+                        end
+                        Uo.ev_at = lo
+                    elseif Zo and not qo then
+                        if Ho[Oo] - lo < 0.2 then
+                            break
+                        end
+                        local No = false
+                        for Zo = ho + 1, Oo, 1 do
+                            if Ho[Zo] - lo > 0.2 then
+                                break
+                            end
+                            if co[to[Zo]] then
+                                No = true
+                                break
+                            end
+                        end
+                        Uo.hop = Uo.hop * 0.6 + (No and 0.4 or 0)
+                        Uo.ev_at = lo
                     end
                 end
             end
         end
-        return pos, flat
-    end
-    local function createMarker(player)
-        local p = Instance.new("Part")
-        p.Name = "PredictMarker_" .. player.Name
-        p.Size = Vector3.new(2, 5, 1)
-        p.Anchored = true
-        p.CanCollide = false
-        p.CanQuery = false
-        p.CanTouch = false
-        p.CastShadow = false
-        p.Transparency = 0.6
-        p.Color = Color3.fromRGB(255, 80, 80)
-        p.Material = Enum.Material.Neon
-        p.Parent = markerFolder
-        return p
-    end
-    local function removeMarker(player)
-        local m = markers[player]
-        if m then
-            m:Destroy()
-            markers[player] = nil
-        end
-    end
-    local function removeAll(player)
-        removeMarker(player)
-        states[player] = nil
-    end
-    local function getPredictedPosition(player)
-        local s = states[player]
-        if not s or not s.predPos then
-            return nil, nil, nil
-        end
-        return s.predPos, s.predDir, activeIndex and scores[activeIndex] or nil
-    end
-    _G.GetPredictedPosition = getPredictedPosition
-    _G.GetMovementProfile = function(player)
-        local s = states[player]
-        if not s then
+        local function Uo(Ho)
+            local to, No = Ho.t, Ho.st
+            Ho = #to
+            for Oo = Ho, 2, -1 do
+                if to[Ho] - to[Oo] > 0.4 then
+                    return nil
+                end
+                if co[No[Oo]] then
+                    if not (co[No[Oo - 1]]) then
+                        return to[Oo]
+                    end
+                end
+            end
             return nil
         end
-        local m = s.model
-        return {
-            avgSpeed = s.avgSpeed,
-            reversals = s.revCount,
-            reversalInterval = s.revCount >= 3 and s.meanRev or nil,
-            stops = s.stopCount,
-            samples = m.n,
-            errBase = m.eBase,
-            errCorr = m.eCorr,
-            correctionActive = LEARN and (modelUsable(m) or modelUsable(globalModel)),
-        }
-    end
-    local ping = nil
-    local lastDebug = 0
-    RunService.RenderStepped:Connect(function(dt)
-        local now = os.clock()
-        local rawPing = _L.getPing()
-        ping = ping and (ping + (rawPing - ping) * (1 - math.exp(-PING_SMOOTH * dt))) or rawPing
-        local T = math.clamp(ping * PING_FACTOR + EXTRA_DELAY, 0, MAX_PREDICT)
-        local alpha = 1 - math.exp(-SMOOTHING * dt)
-        local dirAlpha = 1 - math.exp(-DIR_SMOOTH * dt)
-        local params = buildRayParams()
-        selectBest(now)
-        if DEBUG and now - lastDebug > 5 then
-            lastDebug = now
-            print(string.format("[Predict] обучение: замеров=%d  ошибка базы=%.2f  с поправкой=%.2f studs", globalModel.n, globalModel.eBase or 0, globalModel.eCorr or 0))
-        end
-        for _, player in ipairs(Players:GetPlayers()) do
-            local __DARKLUA_CONTINUE_31 = false
-            repeat
-                if player == Players.LocalPlayer and not INCLUDE_LOCAL then
-                    removeMarker(player)
-                    __DARKLUA_CONTINUE_31 = true
-                    break
-                end
-                local s = getState(player)
-                local char = player.Character
-                local upper = char and char:FindFirstChild("UpperTorso")
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if not (upper and hum) then
-                    resetMotion(s)
-                    removeMarker(player)
-                    __DARKLUA_CONTINUE_31 = true
-                    break
-                end
-                pushSample(s, now, upper.Position)
-                if hum.Health <= 0 then
-                    s.predPos, s.predDir = nil, nil
-                    removeMarker(player)
-                    __DARKLUA_CONTINUE_31 = true
-                    break
-                end
-                scoreQueue(s, hum, upper, now)
-                updateMotion(s)
-                updatePattern(s, now, dt)
-                logShadow(s, hum, upper, now, T)
-                local target, flatVel = simulate(s, hum, upper, T, params)
-                local corr = learnedCorrection(s, hum, now, T)
-                if corr then
-                    target = target + corr
-                end
-                local dir
-                if flatVel.Magnitude > MIN_SPEED then
-                    dir = flatVel.Unit
-                else
-                    local look = upper.CFrame.LookVector
-                    local flatLook = Vector3.new(look.X, 0, look.Z)
-                    if flatLook.Magnitude > 0.01 then
-                        dir = flatLook.Unit
-                    end
-                end
-                if dir then
-                    s.dir = s.dir and s.dir:Lerp(dir, dirAlpha).Unit or dir
-                end
-                local facing = s.dir or Vector3.new(0, 0, -1)
-                s.predPos, s.predDir = target, facing
-                if not TOGGLE_MARKER then
-                    removeMarker(player)
-                    __DARKLUA_CONTINUE_31 = true
-                    break
-                end
-                local marker = markers[player]
-                if not marker then
-                    marker = createMarker(player)
-                    markers[player] = marker
-                end
-                local goal = CFrame.lookAt(target, target + facing)
-                if (marker.Position - target).Magnitude > 50 then
-                    marker.CFrame = goal
-                else
-                    marker.CFrame = marker.CFrame:Lerp(goal, alpha)
-                end
-                __DARKLUA_CONTINUE_31 = true
-            until true
-            if not __DARKLUA_CONTINUE_31 then
-                break
+        local function co(Ho)
+            local to = S()
+            if to - Ho.lag_at > 0.25 then
+                Ho.lag_at = to
+                Po(Ho)
+                uo(Ho)
             end
         end
-    end)
-    Players.PlayerRemoving:Connect(removeAll)
+        local function Po(uo)
+            local to, No, Oo = uo.hum, uo.root, wo(uo)
+            local ho = to:GetState()
+            if Oo.Magnitude > 250 then
+                return "erratic"
+            end
+            if ro[ho] then
+                return "fly"
+            elseif to.PlatformStand then
+                return "fly"
+            end
+            local ro, lo = to.HipHeight + No.Size.Y / 2, Ko(uo, No.Position, No.Position.Y)
+            local Zo = (lo and No.Position.Y - lo - ro or 99) > 0.8 or vo(Oo.Y) > 6
+            if eo[ho] then
+                if not (uo.air_at) then
+                    uo.air_at = S()
+                end
+            else
+                uo.air_at = nil
+            end
+            if eo[ho] then
+                if not (Zo) then
+                    return "prejump"
+                end
+            end
+            if Zo then
+                if vo((uo.ay[#uo.ay] or -workspace.Gravity) + workspace.Gravity) < workspace.Gravity * 0.5 then
+                    return "air"
+                elseif eo[ho] then
+                    return "air"
+                end
+                return "fly"
+            end
+            lo, ro = ao(to.MoveDirection), ao(Oo)
+            Zo = ro.Magnitude
+            if Zo < 1 then
+                if lo.Magnitude < 0.1 then
+                    return "idle"
+                end
+            end
+            if Zo > 6 then
+                if lo.Magnitude < 0.3 then
+                    if Zo > to.WalkSpeed * 1.6 then
+                        return "fly"
+                    end
+                elseif lo.Unit:Dot(ro.Unit) < 0.2 then
+                    if Zo > to.WalkSpeed * 1.6 then
+                        return "fly"
+                    end
+                end
+            end
+            return "ground"
+        end
+        l.mode = function(eo)
+            local ro = mo(eo)
+            return ro and #ro.t > 10 and Po(ro) or nil
+        end
+        local function eo(ro, uo, Ho, to)
+            local No, Oo = ro.t, ro.md
+            local ho = #No
+            local lo = No[ho]
+            local Zo = lo - to
+            local qo, oo, Vo = To(lo, Zo + uo), o(ro, Zo) or ho, R
+            while oo < ho and No[oo] < qo do
+                lo, to = Do(No[oo], Zo), To(No[oo + 1], qo)
+                if to > lo then
+                    local No = ao(Oo[oo])
+                    local Oo = No.Magnitude
+                    Vo = (Oo > 0 and {
+                        (Vo + No.Unit * Ho * To(1, Oo) * (to - lo)),
+                    } or {
+                        Vo,
+                    })[1]
+                end
+                oo = oo + 1
+            end
+            to, lo = uo - (qo - Zo), ao(ro.hum.MoveDirection)
+            return (to > 0 and {
+                (lo.Magnitude > 0 and {
+                    (Vo + lo.Unit * Ho * To(1, lo.Magnitude) * to),
+                } or {
+                    Vo,
+                })[1],
+            } or {
+                Vo,
+            })[1]
+        end
+        local function ro(uo, Ho, to)
+            local No, Oo = uo.t, uo.vel
+            local ho, lo = #No
+            local Zo, qo, oo, Vo, po, io = 0, 0, 0, 0, 0, 0
+            for ko = o(uo, No[ho] - 0.22) or ho, ho, 1 do
+                local So = Oo[ko]
+                if So.X * So.X + So.Z * So.Z > 16 then
+                    local Io = so(So.Z, So.X)
+                    if lo then
+                        local So = Io - lo
+                        Zo = (So > no and {
+                            (Zo - 2 * no),
+                        } or {
+                            (So < -no and {
+                                (Zo + 2 * no),
+                            } or {
+                                Zo,
+                            })[1],
+                        })[1]
+                    end
+                    local So, Ro = No[ko] - No[ho], Io + Zo
+                    lo, qo, oo, Vo, po, io = Io, qo + So, oo + Ro, Vo + So * So, po + So * Ro, io + 1
+                end
+            end
+            Oo = 0
+            if io >= 6 then
+                No = io * Vo - qo * qo
+                Oo = (vo(No) > 1e-09 and {
+                    (Lo((io * po - qo * oo) / No, -12, 12)),
+                } or {
+                    Oo,
+                })[1]
+            end
+            local No, lo, Zo, qo = Fo(Ho.X * Ho.X + Ho.Z * Ho.Z), so(Ho.Z, Ho.X) + Oo * 0.035
+            if vo(Oo) < 0.05 then
+                Zo, qo = Ho.X * to, Ho.Z * to
+            else
+                Zo, qo = No / Oo * (zo(lo + Oo * to) - zo(lo)), -(No / Oo) * (Co(lo + Oo * to) - Co(lo))
+            end
+            lo = Lo(uo.ay[ho] or 0, -250, 250)
+            return I(Zo, Ho.Y * to + 0.5 * lo * to * to, qo)
+        end
+        local function uo(Ho, to)
+            local No, Oo = Ho.t, Ho.cf
+            local ho = #No
+            local lo = o(Ho, No[ho] - 0.3) or 1
+            if ho - lo < 12 then
+                return nil
+            end
+            local Zo, qo, oo, Vo, po, io, ko, So, Io, Ro = Oo[ho].Position, 0, 0, 0, 0, 0, 0, 0, 0, 0
+            for Qo = lo, ho, 1 do
+                Ho = Oo[Qo].Position
+                local Fw, sw = Ho.X - Zo.X, Ho.Z - Zo.Z
+                Qo = Fw * Fw + sw * sw
+                qo, oo, Vo, po, io, ko, So, Io, Ro = qo + 1, oo + Fw, Vo + sw, po + Fw * Fw, io + sw * sw, ko + Fw * sw, So + Fw * Qo, Io + sw * Qo, Ro + Qo
+            end
+            Ho = po * (io * qo - Vo * Vo) - ko * (ko * qo - Vo * oo) + oo * (ko * Vo - io * oo)
+            if vo(Ho) < 1e-09 then
+                return nil
+            end
+            local Qo, Fw, sw = (So * (io * qo - Vo * Vo) - ko * (Io * qo - Vo * Ro) + oo * (Io * Vo - io * Ro)) / Ho, (po * (Io * qo - Vo * Ro) - So * (ko * qo - Vo * oo) + oo * (ko * Ro - Io * oo)) / Ho, (po * (io * Ro - Io * Vo) - ko * (ko * Ro - Io * oo) + So * (ko * Vo - io * oo)) / Ho
+            local qo, oo = Qo / 2, Fw / 2
+            Ho = sw + qo * qo + oo * oo
+            if Ho <= 0 then
+                return nil
+            end
+            sw = Fo(Ho)
+            if sw < 1.5 then
+                return nil
+            elseif sw > 40 then
+                return nil
+            end
+            Qo, Ho = 0
+            local Vo, po, io, ko, So, Io = 0, 0, 0, 0, 0, 0
+            for Ro = lo, ho, 1 do
+                Fw = Oo[Ro].Position
+                local lo, zw = Fw.X - Zo.X - qo, Fw.Z - Zo.Z - oo
+                local qo = Fo(lo * lo + zw * zw) - sw
+                Qo = Qo + qo * qo
+                qo = so(zw, lo)
+                if Ho then
+                    lo = qo - Ho
+                    Vo = (lo > no and {
+                        (Vo - 2 * no),
+                    } or {
+                        (lo < -no and {
+                            (Vo + 2 * no),
+                        } or {
+                            Vo,
+                        })[1],
+                    })[1]
+                end
+                lo, zw = No[Ro] - No[ho], qo + Vo
+                po = po + 1
+                Ho, io, ko, So, Io = qo, io + lo, ko + zw, So + lo * lo, Io + lo * zw
+            end
+            if Qo / po > 0.25 then
+                return nil
+            end
+            ho = po * So - io * io
+            if vo(ho) < 1e-09 then
+                return nil
+            end
+            Zo = (po * Io - io * ko) / ho
+            if vo(Zo) < 2 then
+                return nil
+            elseif vo(Zo) > 30 then
+                return nil
+            end
+            Ho = (ko - Zo * io) / po
+            Oo = Ho + Zo * to
+            return I(sw * (Co(Oo) - Co(Ho)), 0, sw * (zo(Oo) - zo(Ho)))
+        end
+        local function so(zo, Co, no)
+            local to = no.Magnitude
+            if to < 0.05 then
+                return no
+            end
+            Yo(zo)
+            zo = no.Unit
+            local Yo = workspace:Raycast(Co, no + zo * 1.2, _o)
+            if not (Yo) then
+                return no
+            end
+            local No = ao(Yo.Normal)
+            if No.Magnitude < 0.3 then
+                return no
+            end
+            No = No.Unit
+            local Oo = zo * Lo((Yo.Position - Co).Magnitude - 1.2, 0, to)
+            Yo = no - Oo
+            Yo = Yo - No * Yo:Dot(No)
+            if Yo.Magnitude < 0.05 then
+                return Oo
+            end
+            to = Co + Oo
+            no = workspace:Raycast(to, Yo + Yo.Unit * 1.2, _o)
+            return Oo + ((no and {
+                (Yo.Unit * Do(0, (no.Position - to).Magnitude - 1.2)),
+            } or {
+                Yo,
+            })[1])
+        end
+        local zo = {
+        }
+        local Co = -1
+        local function no()
+            local _o, Ho = getfenv(), S()
+            if Ho - Co < 0.2 then
+                return zo
+            end
+            Co = Ho
+            table.clear(zo)
+            _o = "ServerCoinPart"
+            for Co, Ho in i:GetTagged(_o) do
+                Co = "BasePart"
+                if Ho:IsA(Co) then
+                    if Ho.Parent then
+                        if Ho:GetAttribute("Collected") ~= true then
+                            zo[#zo + 1] = Ho.Position
+                        end
+                    end
+                end
+            end
+            return zo
+        end
+        local function i(zo, Co, _o)
+            local Ho = Fo(Co.X * Co.X + Co.Z * Co.Z)
+            if Ho < 4 then
+                return _o
+            end
+            local to = no()
+            if #to == 0 then
+                return _o
+            end
+            local no, Yo, No, Oo, ho, lo, Zo = Co.X / Ho, Co.Z / Ho, Fo(_o.X * _o.X + _o.Z * _o.Z) + 0.5, zo.root.Position
+            for qo, oo in to, nil, nil do
+                Ho, Co = oo.X - Oo.X, oo.Z - Oo.Z
+                qo = Ho * no + Co * Yo
+                if qo > 0.05 then
+                    if qo < No then
+                        if vo(oo.Y - Oo.Y) < 12 then
+                            if vo(Ho * Yo - Co * no) < 1.5 then
+                                if ho then
+                                    if qo < ho then
+                                        ho, lo, Zo = qo, Ho, Co
+                                    end
+                                else
+                                    ho, lo, Zo = qo, Ho, Co
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if not (ho) then
+                return _o
+            end
+            zo.docked = true
+            return I(lo, _o.Y, Zo)
+        end
+        local function zo(Co, no, _o, Ho)
+            local to, Yo = getfenv(), bo[Ho or Co.pick]
+            local No, Oo, ho, lo = type(Yo) == "number" and Yo or Co.lag, Co.hum, Co.root, Co.part
+            local Zo, qo = lo.Position, wo(Co)
+            Co.clamped, Co.docked = false, false
+            if _o == "idle" then
+                return Zo
+            elseif _o == "erratic" then
+                return Zo
+            elseif #Co.t < 10 then
+                return Zo
+            end
+            if _o == "fly" then
+                Ho = Lo(Co.ay[#Co.ay] or 0, -250, 250)
+                return Zo + i(Co, qo, I(qo.X * no, qo.Y * no + 0.5 * Ho * no * no, qo.Z * no))
+            end
+            local i, oo = ao(Oo.MoveDirection), (Yo == "ring" and {
+                (uo(Co, no)),
+            } or {
+                nil,
+            })[1]
+            if (oo and {
+                (not oo),
+            } or {
+                Yo == "turn" or Yo == "ring" or _o == "air" and i.Magnitude < 0.3,
+            })[1] then
+                oo = ro(Co, qo, no)
+                oo = I(oo.X, 0, oo.Z)
+            end
+            oo = oo or eo(Co, no, Co.spd, No)
+            i, Yo, Ho = Zo + so(Co, ho.Position, oo), lo.Position.Y - ho.Position.Y + Oo.HipHeight + ho.Size.Y / 2, workspace.Gravity
+            if _o == "air" then
+                to, lo = Zo.Y + qo.Y * no - 0.5 * Ho * no * no, Ko(Co, i, Zo.Y)
+                if lo then
+                    if to < lo + Yo then
+                        Oo = lo + Yo
+                        local so, eo, ro = (qo.Y + Fo(qo.Y * qo.Y + 2 * Ho * Do(0, Zo.Y - Oo))) / Ho, S(), Uo(Co)
+                        ro = ro and ro + No
+                        ro = (ro and ro > eo + so - 0.05 and {
+                            ro,
+                        } or {
+                            Co.hop > 0.5 and eo + so + 0.02 or nil,
+                        })[1]
+                        if ro then
+                            if eo + no > ro then
+                                so = eo + no - ro
+                                to = Do(Oo, Oo + Co.jump * so - 0.5 * Ho * so * so)
+                            else
+                                to = Oo
+                            end
+                        else
+                            to = Oo
+                        end
+                        Co.clamped = true
+                    end
+                end
+                i = I(i.X, yo(Co, i, Zo.Y, to), i.Z)
+            else
+                if _o == "prejump" then
+                    ho = S() + no - ((Co.air_at or S()) + No)
+                    if ho > 0 then
+                        local so = Ko(Co, i, Zo.Y) or Zo.Y - Yo
+                        local no = so + Yo + Co.jump * ho - 0.5 * Ho * ho * ho
+                        i = I(i.X, yo(Co, i, Zo.Y, Do(no, so + Yo)), i.Z)
+                    end
+                else
+                    if _o == "ground" then
+                        local so, no = i.X - Zo.X, i.Z - Zo.Z
+                        if so * so + no * no > 0.36 then
+                            local so = Xo(Co)
+                            local no = so and Ko(Co, i, Zo.Y)
+                            if no then
+                                local Co = no - so
+                                i = (Co > -3.2 and {
+                                    (Co < 3.2 and {
+                                        (I(i.X, Zo.Y + Co, i.Z)),
+                                    } or {
+                                        i,
+                                    })[1],
+                                } or {
+                                    i,
+                                })[1]
+                            end
+                        end
+                    end
+                end
+            end
+            return i
+        end
+        local function i()
+            return Lo(k:GetNetworkPing() + Eo.base, 0.08, 0.4)
+        end
+        local function so()
+            return Lo(k:GetNetworkPing() + Mo.mean, 0.04, 0.6), Lo(Fo(Mo.sd * Mo.sd + Mo.jit * Mo.jit), 0.02, 0.15)
+        end
+        l.tau = so
+        local function Co(no)
+            local ro = ao(no)
+            ro = ro.Magnitude > 1 and ro.Unit or I(1, 0, 0)
+            no = Vector3.yAxis
+            return ro, ro:Cross(no)
+        end
+        local function no(eo, ro)
+            if ro == "fly" then
+                local Ko = wo(eo)
+                if Ko.X * Ko.X + Ko.Z * Ko.Z < 4 then
+                    return "flys"
+                end
+                return eo.docked and "flyc" or "flym"
+            end
+            if ro ~= "ground" then
+                if ro ~= "air" then
+                    return ro
+                end
+            end
+            local Ko, Xo = eo.t, eo.md
+            local yo = #Ko
+            local _o, uo = Xo[yo], 1
+            for Uo = yo - 1, 1, -1 do
+                local Ho = Ko[yo] - Ko[Uo]
+                if Ho > 0.6 then
+                    break
+                end
+                if (Xo[Uo] - _o).Magnitude > 0.35 then
+                    uo = Ho
+                    break
+                end
+            end
+            yo = ro .. (uo > eo.lag + 0.2 and "s" or "t")
+            return (eo.clamped and {
+                (yo .. "l"),
+            } or {
+                yo,
+            })[1]
+        end
+        local function eo(ro, Ko, Xo, yo, _o)
+            local uo = xo((ro[1] - Ko) / 0.75)
+            return ((ro[6] ~= Xo and {
+                (uo * (ro[5] == yo and 0.35 or 0.06)),
+            } or {
+                uo,
+            })[1]) * xo(-vo(ro[7] - _o) / 25)
+        end
+        local function ro(Ko)
+            local yo, _o, uo, Uo, Ho = S(), Ko.part.Position, Ko.t[#Ko.t], Ko.evq, 1
+            while Ho <= #Uo do
+                local to = Uo[Ho]
+                if yo >= to.t then
+                    if yo - to.t < 0.05 then
+                        local Yo = uo and to.t <= uo and V(Ko, to.t) or _o
+                        local V, No, Oo, ho, lo = Yo - to.p, Ko.res, #Ko.res + 1, {
+                        }, "f"
+                        local Zo, qo = V:Dot(to[lo]), "c"
+                        F:uT(ho, 0, yo, Zo, V:Dot(to[qo]), V.Y, to.mode, to.key, to.sh)
+                        No[Oo] = ho
+                        Zo = to.alt
+                        if Zo then
+                            ho, lo, qo, No = Ko.lerr, Ko.lw, math.huge
+                            for to = 1, #bo, 1 do
+                                Oo = ao(Yo - Zo[to])
+                                ho[to] = ho[to] * 0.93 + Oo:Dot(Oo)
+                                lo[to] = lo[to] * 0.93 + 1
+                                V = ho[to] / lo[to]
+                                if V < qo then
+                                    qo, No = V, to
+                                end
+                            end
+                            local V = Ko.pick
+                            if No then
+                                if lo[No] > 6 then
+                                    if qo < 0.85 * ho[V] / lo[V] then
+                                        Ko.pick = No
+                                        if type(bo[No]) == "number" then
+                                            Ko.lag = bo[No]
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    table.remove(Uo, Ho)
+                else
+                    Ho = Ho + 1
+                end
+            end
+            while #Ko.res > 0 and yo - Ko.res[1][1] > 3 do
+                table.remove(Ko.res, 1)
+            end
+            if yo - Ko.track_at > 0.03333333333333333 then
+                Ko.track_at = yo
+                local V, Xo, Ho = Po(Ko), so(), wo(Ko)
+                uo, _o = Co(Ho)
+                local to, Yo, No
+                if V == "ground" or V == "air" or V == "prejump" then
+                    No = {
+                    }
+                    for Oo = 1, #bo, 1 do
+                        No[Oo] = zo(Ko, Xo, V, Oo)
+                        if Oo == Ko.pick then
+                            Yo, to = No[Oo], (no(Ko, V))
+                        end
+                    end
+                end
+                if Yo then
+
+                else
+                    Yo = zo(Ko, Xo, V)
+                    to = (no(Ko, V))
+                end
+                local Ko, bo = #Uo + 1, {
+                    t = yo + Xo,
+                    p = Yo,
+                    alt = No,
+                    f = uo,
+                    c = _o,
+                    mode = V,
+                    key = to,
+                }
+                bo.sh, Uo[Ko] = ao(Ho).Magnitude, bo
+            end
+        end
+        local function V(Ko, Xo, yo, _o)
+            local uo, bo, Uo = getfenv(), S(), Ko.ws
+            table.clear(Uo)
+            local Ho, to, Yo, No = 0, 0, 0, 0
+            for Oo, ho in Ko.res, nil, nil do
+                uo = eo(ho, bo, Xo, yo, _o)
+                Uo[Oo] = uo
+                Ho = Ho + uo
+                to = to + uo * ho[2]
+                Yo = Yo + uo * ho[3]
+                No = No + uo * ho[4]
+            end
+            if Ho < 3 then
+                return nil
+            end
+            to = to / Ho
+            Yo = Yo / Ho
+            No = No / Ho
+            local yo, Oo, ho, lo, Zo, qo = 0, 0, 0, 0, 0, 0
+            for oo, Vo in Ko.res, nil, nil do
+                _o, uo, bo, Xo = Uo[oo], Vo[2] - to, Vo[3] - Yo, Vo[4] - No
+                yo, Oo, ho, lo, Zo, qo = yo + _o * uo * uo, Oo + _o * uo * bo, ho + _o * uo * Xo, lo + _o * bo * bo, Zo + _o * bo * Xo, qo + _o * Xo * Xo
+            end
+            Xo, _o, bo = 1, 0.3, 0.3
+            for oo = 1, 16, 1 do
+                Ko, Uo, oo = yo * Xo + Oo * _o + ho * bo, Oo * Xo + lo * _o + Zo * bo, ho * Xo + Zo * _o + qo * bo
+                uo = Fo(Ko * Ko + Uo * Uo + oo * oo)
+                if uo < 1e-09 then
+                    break
+                end
+                Xo, _o, bo = Ko / uo, Uo / uo, oo / uo
+            end
+            return I(to, Yo, No), I(Xo, _o, bo), Ho
+        end
+        local function I(Ko)
+            local yo, _o = S(), Ko.body
+            if #_o > 0 then
+                if yo - Ko.body_at < 0.5 then
+                    return _o, Ko.reach
+                end
+            end
+            table.clear(_o)
+            local uo, bo, Uo, Ho = Ko.part.Position, Ko.root.CFrame, Ko.char, 0
+            for to, Yo in Uo:GetDescendants() do
+                to = "BasePart"
+                if Yo:IsA(to) then
+                    if Yo.CanQuery then
+                        if Yo ~= Ko.root then
+                            local to = Yo.Name
+                            local No = Yo.Parent == Uo and (Jo[to] and 1 or fo[to] and 2) or 3
+                            if No < 3 or Yo.Transparency < 1 then
+                                to = Yo.CFrame
+                                local Uo, Jo = to.Position - uo, Yo.Size / 2
+                                local uo = Jo.Magnitude
+                                _o[#_o + 1] = {
+                                    to - to.Position,
+                                    Uo,
+                                    Jo,
+                                    uo,
+                                    bo:ToObjectSpace(to),
+                                    Yo,
+                                    No,
+                                }
+                                Ho = Do(Ho, Uo.Magnitude + uo)
+                            end
+                        end
+                    end
+                end
+            end
+            table.sort(_o, function(Xo, uo)
+                return Xo[7] < uo[7]
+            end)
+            Ko.body_at, Ko.reach = yo, Ho
+            return _o, Ho
+        end
+        local Ko
+        local function Xo(yo, _o, uo, bo, Uo, Jo, fo)
+            local Ho, to = getfenv(), Jo - uo
+            uo = to:Dot(bo)
+            if uo < -_o then
+                return 0
+            elseif (to - bo * uo).Magnitude > _o then
+                return 0
+            end
+            _o, Jo = math.huge, 0
+            for Yo, No in yo, nil, nil do
+                uo = to + No[2]
+                local yo, to = uo:Dot(bo), No[4]
+                if yo > -to then
+                    if yo - to < _o then
+                        if (uo - bo * yo).Magnitude <= to then
+                            local yo, bo, to = No[1]:PointToObjectSpace(-uo), Uo[Yo], No[3]
+                            Ho = Ko(yo.X, yo.Y, yo.Z, bo.X, bo.Y, bo.Z, to.X, to.Y, to.Z)
+                            if Ho then
+                                if Ho < _o then
+                                    yo = No[7]
+                                    _o, Jo = Ho, yo
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if Jo == 0 then
+                return 0
+            end
+            if Jo == 3 then
+                return fo
+            end
+            return 1
+        end
+        local function yo()
+            local _o, uo = getfenv(), {
+            }
+            local bo = -math.huge
+            for Uo = 1, Mo.n, 1 do
+                _o = (Mo.lo + (Uo - 1) * Mo.step - Eo.base) / 0.05
+                local Jo = Mo.ll[Uo] - 0.5 * _o * _o
+                uo[Uo] = Jo
+                bo = (Jo > bo and {
+                    Jo,
+                } or {
+                    bo,
+                })[1]
+            end
+            local Uo, Jo = 0, 0
+            for fo = 1, Mo.n, 1 do
+                _o = xo(uo[fo] - bo)
+                uo[fo] = _o
+                Uo, Jo = Uo + _o, Jo + _o * (Mo.lo + (fo - 1) * Mo.step)
+            end
+            Jo = Jo / Uo
+            _o = 0
+            for bo = 1, Mo.n, 1 do
+                local fo = Mo.lo + (bo - 1) * Mo.step - Jo
+                _o = _o + uo[bo] * fo * fo
+            end
+            Mo.mean, Mo.sd = Jo, Fo(_o / Uo)
+        end
+        local function _o()
+            if type(writefile) ~= "function" then
+                return 
+            end
+            pcall(function()
+                writefile("shitaro_aim.json", p:JSONEncode({
+                    v = 1,
+                    ll = Mo.ll,
+                    jit = Mo.jit,
+                    shots = Mo.shots,
+                    acc = Mo.acc,
+                }))
+            end)
+        end
+        local function uo()
+            if type(isfile) ~= "function" then
+                return 
+            elseif type(readfile) ~= "function" then
+                return 
+            end
+            local Uo, Jo = pcall(function()
+                if not (isfile("shitaro_aim.json")) then
+                    return nil
+                end
+                local Ho = table.pack(readfile("shitaro_aim.json"))
+                return p:JSONDecode(F:UT(Ho))
+            end)
+            if Uo then
+                if type(Jo) ~= "table" then
+                    return 
+                elseif Jo.v ~= 1 then
+                    return 
+                elseif type(Jo.ll) ~= "table" then
+                    return 
+                elseif #Jo.ll ~= Mo.n then
+                    return 
+                end
+            else
+                return 
+            end
+            for p = 1, Mo.n, 1 do
+                Uo = tonumber(Jo.ll[p])
+                Mo.ll[p] = Uo and Uo == Uo and Uo * 0.5 or 0
+            end
+            Uo = tonumber(Jo.jit)
+            if Uo then
+                if Uo == Uo then
+                    Mo.jit = Lo(Uo, 0.01, 0.12)
+                end
+            end
+            Mo.shots = tonumber(Jo.shots) or 0
+            Uo = type(Jo.acc) == "table" and Jo.acc or nil
+            local p, Jo = Uo and tonumber(Uo[1]), Uo and tonumber(Uo[2])
+            if p then
+                if Jo then
+                    if p >= 0 then
+                        if Jo > 0 then
+                            if p <= Jo then
+                                Mo.acc = {
+                                    p,
+                                    Jo,
+                                }
+                            end
+                        end
+                    end
+                end
+            end
+            yo()
+        end
+        local function p(bo, Uo, Jo)
+            local fo = bo:PointToObjectSpace(Jo)
+            local bo, Jo, Ho = Do(vo(fo.X) - Uo.X, 0), Do(vo(fo.Y) - Uo.Y, 0), Do(vo(fo.Z) - Uo.Z, 0)
+            return Fo(bo * bo + Jo * Jo + Ho * Ho)
+        end
+        Ko = function(bo, Uo, Jo, fo, Ho, to, Yo, No, Oo)
+            local ho, lo = 0, 1000000000
+            if vo(fo) < 1e-09 then
+                if bo < -Yo then
+                    return nil
+                elseif bo > Yo then
+                    return nil
+                end
+            else
+                local Zo, qo = (-Yo - bo) / fo, (Yo - bo) / fo
+                if Zo > qo then
+                    Zo, qo = qo, Zo
+                end
+                ho, lo = (Zo > ho and {
+                    Zo,
+                } or {
+                    ho,
+                })[1], (qo < lo and {
+                    qo,
+                } or {
+                    lo,
+                })[1]
+            end
+            if vo(Ho) < 1e-09 then
+                if Uo < -No then
+                    return nil
+                elseif Uo > No then
+                    return nil
+                end
+            else
+                Yo, bo = (-No - Uo) / Ho, (No - Uo) / Ho
+                if Yo > bo then
+                    Yo, bo = bo, Yo
+                end
+                ho, lo = (Yo > ho and {
+                    Yo,
+                } or {
+                    ho,
+                })[1], (bo < lo and {
+                    bo,
+                } or {
+                    lo,
+                })[1]
+            end
+            if vo(to) < 1e-09 then
+                if Jo < -Oo then
+                    return nil
+                elseif Jo > Oo then
+                    return nil
+                end
+            else
+                Uo, No = (-Oo - Jo) / to, (Oo - Jo) / to
+                if Uo > No then
+                    Uo, No = No, Uo
+                end
+                ho, lo = (Uo > ho and {
+                    Uo,
+                } or {
+                    ho,
+                })[1], (No < lo and {
+                    No,
+                } or {
+                    lo,
+                })[1]
+            end
+            if ho > lo then
+                return nil
+            end
+            return ho
+        end
+        local function vo(bo, Uo)
+            local Jo, fo = bo.ts, bo.cs
+            bo = #Jo
+            if bo == 0 then
+                return nil
+            elseif Uo < Jo[1] - 0.02 then
+                return nil
+            elseif Uo > Jo[bo] + 0.02 then
+                return nil
+            end
+            if Uo <= Jo[1] then
+                return fo[1]
+            end
+            if Uo >= Jo[bo] then
+                return fo[bo]
+            end
+            local Ho, to = bo, 1
+            while true do
+                local Yo, No = Ho - to, 1
+                if not (Yo > No) then
+                    break
+                end
+                bo = (to + Ho) // 2
+                if Jo[bo] <= Uo then
+                    to = bo
+                else
+                    Ho = bo
+                end
+            end
+            local bo, Yo, No = fo[to], fo[Ho], (Uo - Jo[to]) / Do(Jo[Ho] - Jo[to], 1e-06)
+            return bo:Lerp(Yo, No)
+        end
+        Ao = function(Ao)
+            local Uo, Jo = Ao.ts, Ao.cs
+            local fo = #Uo
+            if fo < 6 then
+                return 
+            end
+            for Ho = 2, fo, 1 do
+                if (Jo[Ho].Position - Jo[Ho - 1].Position).Magnitude > 10 then
+                    return 
+                end
+            end
+            Uo, Jo = Ao.s, Ao.e
+            fo = Jo - Uo
+            local Ho = fo.Magnitude
+            if Ho < 0.05 then
+                return 
+            end
+            local to, Yo, No, Oo, ho, lo, Zo, qo = fo / Ho, Ao.tpl, Ao.hit, Ao.kind, {
+            }, {
+            }, 0, 0
+            for oo = 1, Mo.n, 1 do
+                fo = vo(Ao, Ao.t + Ao.ping + Mo.lo + (oo - 1) * Mo.step)
+                if fo then
+                    local vo
+                    if Oo == 1 then
+                        local Vo, po = math.huge, 0.8
+                        if No then
+                            local io = Yo[No]
+                            Vo, po = p(fo * io[1], io[2], Jo), io[4] == 1 and 0.45 or po
+                        else
+                            for io, io in Yo, nil, nil do
+                                Vo = To(Vo, p(fo * io[1], io[2], Jo))
+                            end
+                        end
+                        vo = jo(0.03 + xo(-Vo * Vo / (2 * po * po)))
+                    else
+                        local p
+                        for To, Vo in Yo, nil, nil do
+                            To = fo * Vo[1]
+                            local po, io, ko = To:PointToObjectSpace(Uo), To:VectorToObjectSpace(to), Vo[2]
+                            To = Ko(po.X, po.Y, po.Z, io.X, io.Y, io.Z, ko.X, ko.Y, ko.Z)
+                            p = (To and {
+                                (To < Ho - 0.25 and {
+                                    (p and {
+                                        (Vo[4] < p and {
+                                            Vo[4],
+                                        } or {
+                                            p,
+                                        })[1],
+                                    } or {
+                                        Vo[4],
+                                    })[1],
+                                } or {
+                                    p,
+                                })[1],
+                            } or {
+                                p,
+                            })[1]
+                        end
+                        vo = p and jo(p == 1 and 0.12 or p == 2 and 0.4 or 0.25) or 0
+                    end
+                    ho[oo], lo[oo] = vo, true
+                    Zo, qo = Zo + vo, qo + 1
+                end
+            end
+            if qo < Mo.n * 0.6 then
+                return 
+            end
+            Uo, fo = Zo / qo, Mo.mean
+            for p = 1, Mo.n, 1 do
+                Mo.ll[p] = Mo.ll[p] * 0.985 + (lo[p] and ho[p] or Uo)
+            end
+            Mo.shots = Mo.shots + 1
+            if Oo == 1 then
+                to = -math.huge
+                for p = 1, Mo.n, 1 do
+                    to = (lo[p] and {
+                        (ho[p] > to and {
+                            ho[p],
+                        } or {
+                            to,
+                        })[1],
+                    } or {
+                        to,
+                    })[1]
+                end
+                local p, vo, To = 0, 0, 0
+                for jo = 1, Mo.n, 1 do
+                    if lo[jo] then
+                        if ho[jo] > to - 1 then
+                            Jo = xo(ho[jo] - to)
+                            local xo, Ko, bo = p + Jo, vo + Jo * (Mo.lo + (jo - 1) * Mo.step), To + 1
+                            p, vo, To = xo, Ko, bo
+                        end
+                    end
+                end
+                if p > 0 then
+                    if To <= 24 then
+                        if to > Uo + 1.5 then
+                            Ho = vo / p - fo
+                            Mo.jit = Lo(Fo(Mo.jit * Mo.jit * 0.85 + Ho * Ho * 0.15), 0.01, 0.12)
+                        end
+                    end
+                end
+                local p = No and Yo[No]
+                if p then
+                    if p[4] == 3 then
+                        local p = Ao.char
+                        local Fo = p and p:FindFirstChildOfClass("Humanoid")
+                        do
+                            local __DARKLUA_VAR = Mo.acc
+                            __DARKLUA_VAR[2] = __DARKLUA_VAR[2] + 1
+                        end
+                        if (p and {
+                            (not p.Parent),
+                        } or {
+                            (not p),
+                        })[1] then
+                            do
+                                local __DARKLUA_VAR0 = Mo.acc
+                                __DARKLUA_VAR0[1] = __DARKLUA_VAR0[1] + 1
+                            end
+                        elseif Fo then
+                            if Fo.Health <= 0 then
+                                do
+                                    local __DARKLUA_VAR0 = Mo.acc
+                                    __DARKLUA_VAR0[1] = __DARKLUA_VAR0[1] + 1
+                                end
+                            end
+                        else
+                            do
+                                local __DARKLUA_VAR0 = Mo.acc
+                                __DARKLUA_VAR0[1] = __DARKLUA_VAR0[1] + 1
+                            end
+                        end
+                        if Mo.acc[2] > 60 then
+                            Mo.acc[1], Mo.acc[2] = Mo.acc[1] * 0.5, Mo.acc[2] * 0.5
+                        end
+                    end
+                end
+            end
+            yo()
+            _o()
+        end
+        l.track = function(p)
+            local Fo = mo(p)
+            if Fo then
+                if #Fo.t > 10 then
+                    if Fo.hum.Health > 0 then
+                        co(Fo)
+                        ro(Fo)
+                    end
+                end
+            end
+        end
+        l.lead = function(p)
+            local Fo = mo(p)
+            return Fo and i(Fo) or k:GetNetworkPing()
+        end
+        l.predict = function(p, Fo)
+            local vo = mo(p)
+            if vo then
+                if #vo.t < 10 then
+                    return nil
+                end
+            else
+                return nil
+            end
+            co(vo)
+            p = Po(vo)
+            return zo(vo, Fo or (i(vo)), p), p
+        end
+        l.odds = function(p, i, Fo, vo)
+            local To, xo = getfenv(), mo(p)
+            if xo then
+                if i then
+                    if not (i.taus) then
+                        return 0, 0
+                    end
+                else
+                    return 0, 0
+                end
+            else
+                return 0, 0
+            end
+            p = vo - Fo
+            if p.Magnitude < 0.001 then
+                return 0, 0
+            end
+            p = p.Unit
+            local jo, Ao = I(xo)
+            vo = xo.dl
+            table.clear(vo)
+            for ro, Ko in jo, nil, nil do
+                vo[ro] = Ko[1]:VectorToObjectSpace(p)
+            end
+            local ro, Ko, yo, _o = Mo.acc[1] / Mo.acc[2], i.cloud, i.cw, 0
+            for bo, Uo in i.taus, nil, nil do
+                xo, To = Uo.point, 0
+                for i, i in Ko, nil, nil do
+                    bo = Xo(jo, Ao, Fo, p, vo, xo + i[1], ro)
+                    To = (bo > 0 and {
+                        (To + bo * i[2]),
+                    } or {
+                        To,
+                    })[1]
+                end
+                _o = _o + To * Uo.w
+            end
+            return Lo(_o / Do(yo, 1e-06), 0, 1), yo
+        end
+        l.plan = function(p)
+            local Fo = mo(p)
+            if Fo then
+                if #Fo.t < 10 then
+                    return nil
+                elseif Fo.hum.Health <= 0 then
+                    return nil
+                end
+            else
+                return nil
+            end
+            co(Fo)
+            local Lo, vo, To = Po(Fo), so()
+            local so, xo, jo = zo(Fo, vo, Lo), no(Fo, Lo), wo(Fo)
+            local no, Ao = Co(jo)
+            local Co, co, ro, Ko = ao(jo).Magnitude, {
+            }, {
+            }, {
+            }
+            jo, p = {
+                mode = Lo,
+                key = xo,
+                tau = vo,
+                sd = To,
+                f = no,
+                c = Ao,
+                sh = Co,
+                mean = R,
+                lines = co,
+                cloud = ro,
+                taus = Ko,
+                cw = 0,
+            }
+            if Eo.learn then
+                if Lo ~= "idle" then
+                    local Xo, yo = V(Fo, xo, Lo, Co)
+                    if Xo then
+                        local V = no * Xo.X + Ao * Xo.Y + Q * Xo.Z
+                        jo.mean = Xo
+                        co[#co + 1] = (no * yo.X + Ao * yo.Y + Q * yo.Z).Unit
+                        p = V
+                    else
+                        p = R
+                    end
+                else
+                    p = R
+                end
+            else
+                p = R
+            end
+            for V, R in Wo, nil, nil do
+                local Xo = Do(0.02, vo + R[1] * To)
+                Ko[V] = {
+                    tau = Xo,
+                    w = R[2],
+                    point = (R[1] == 0 and so or zo(Fo, Xo, Lo)) + p,
+                }
+            end
+            jo.point = Ko[3].point
+            p = 0
+            if Eo.learn then
+                vo, so, To = S(), jo.mean, {
+                }
+                for V, R in Fo.res, nil, nil do
+                    V = eo(R, vo, xo, Lo, Co)
+                    if V > 0.04 then
+                        To[#To + 1] = {
+                            no * (R[2] - so.X) + Ao * (R[3] - so.Y) + Q * (R[4] - so.Z),
+                            V,
+                        }
+                    end
+                end
+                if #To > 28 then
+                    table.sort(To, function(V, i)
+                        return V[2] > i[2]
+                    end)
+                    for V = #To, 29, -1 do
+                        To[V] = nil
+                    end
+                end
+                for V, V in To, nil, nil do
+                    ro[#ro + 1] = V
+                    p = p + V[2]
+                end
+            end
+            To = Lo == "air" or Lo == "prejump" or Lo == "fly"
+            vo, Fo = To and 1.7 or 0.35, To and 1.25 or 1
+            To, so = (0.3 + 0.045 * Co) * Fo, (0.3 + 0.025 * Co) * Fo
+            for V, V in Bo, nil, nil do
+                ro[#ro + 1] = {
+                    no * (V[1] * To) + Ao * (V[2] * so) + Q * (V[3] * vo),
+                    V[4] * 1.5,
+                }
+            end
+            jo.cw = p + 1.5
+            p = Ko[#Ko].point - Ko[1].point
+            if p.Magnitude > 0.5 then
+                co[#co + 1] = p.Unit
+            end
+            co[#co + 1] = -Q
+            return jo
+        end
+        l.note = function(V, p, i)
+            if typeof(p) ~= "Vector3" then
+                return 
+            elseif typeof(i) ~= "Vector3" then
+                return 
+            end
+            local Q = mo(V)
+            if Q then
+                if #Q.t < 2 then
+                    return 
+                end
+            else
+                return 
+            end
+            V = {
+            }
+            for Fo, so in I(Q), nil, nil do
+                V[Fo] = {
+                    so[5],
+                    so[3],
+                    so[6],
+                    so[7],
+                }
+            end
+            Go[#Go + 1] = {
+                t = S(),
+                ping = k:GetNetworkPing(),
+                h = Q,
+                char = Q.char,
+                root = Q.root,
+                o = p,
+                a = i,
+                tpl = V,
+            }
+            if #Go > 16 then
+                table.remove(Go, 1)
+            end
+        end
+        l.fired = function(V, p, i)
+            local k = getfenv()
+            if typeof(p) ~= "Vector3" then
+                return 
+            end
+            if typeof(i) == "Instance" then
+                if i.Parent == nil then
+                    return 
+                end
+            end
+            local I = S()
+            local S, R
+            for Q = #Go, 1, -1 do
+                local Fo = Go[Q]
+                if I - Fo.t > 1.5 then
+                    break
+                end
+                local so = typeof(V) == "Vector3" and V or Fo.o
+                local zo, Co = p - so, Fo.a - so
+                if zo.Magnitude > 0.05 then
+                    if Co.Magnitude > 0.05 then
+                        Fo = 1 - zo.Unit:Dot(Co.Unit)
+                        if S then
+                            if Fo < S then
+                                S, R = Fo, Q
+                            end
+                        else
+                            S, R = Fo, Q
+                        end
+                    end
+                end
+            end
+            if R then
+                if S > 0.0004 then
+                    return 
+                end
+            else
+                return 
+            end
+            I = table.remove(Go, R)
+            local S = {
+                t = I.t,
+                ping = I.ping,
+                s = typeof(V) == "Vector3" and V or I.o,
+                e = p,
+                tpl = I.tpl,
+                char = I.char,
+                root = I.root,
+                ts = {
+                },
+                cs = {
+                },
+                kind = 0,
+                stop = I.t + I.ping + Mo.lo + (Mo.n - 1) * Mo.step + 0.05,
+            }
+            if typeof(i) == "Instance" and i:IsDescendantOf(I.char) then
+                S.kind = 1
+                for V, R in I.tpl, nil, nil do
+                    if R[3] == i then
+                        S.hit = V
+                        break
+                    end
+                end
+            end
+            i = I.h
+            if i.char == I.char then
+                p, k = i.t, i.cf
+                for V = o(i, I.t - 0.25) or 1, #p, 1 do
+                    S.ts[#S.ts + 1] = p[V]
+                    S.cs[#S.cs + 1] = k[V]
+                end
+            end
+            go[#go + 1] = S
+        end
+        uo()
+    end
+    function getPredictedPosition(player, tau)
+        local pos, mode = l.predict(player, tau)
+        return pos, mode
+    end
+    getgenv().getPredictedPosition = getPredictedPosition
+    getgenv().shitaro_motion = l
     local DIRECTION_COUNT = 128
     local MIN_RADIUS = 1
     local RADIUS_STEP = 0.1
@@ -1197,7 +2348,7 @@ do
     local function getAllCharacters()
         local list = {
         }
-        for _, p in ipairs(Players:GetPlayers()) do
+        for _, p in ipairs(_L.Players:GetPlayers()) do
             if p.Character then
                 table.insert(list, p.Character)
             end
@@ -1263,19 +2414,19 @@ do
         if trg == nil then
             trg = findMurderer()
         end
-        if LocalPlayer ~= findSheriff() then
+        if _L.LocalPlayer ~= findSheriff() then
             return 
         end
         if not trg.Character or not trg then
             return 
         end
-        local gun = LocalPlayer.Character:FindFirstChild("Gun")
+        local gun = _L.LocalPlayer.Character:FindFirstChild("Gun")
         if not gun then
-            local backpack = LocalPlayer:FindFirstChild("Backpack")
+            local backpack = _L.LocalPlayer:FindFirstChild("Backpack")
             if backpack then
                 gun = backpack:FindFirstChild("Gun")
                 if gun then
-                    local hum = LocalPlayer.Character:FindFirstChild("Humanoid")
+                    local hum = _L.LocalPlayer.Character:FindFirstChild("Humanoid")
                     if hum then
                         hum:EquipTool(gun)
                     end
@@ -1285,19 +2436,19 @@ do
                 return 
             end
         end
-        local rightHand = LocalPlayer.Character:FindFirstChild("RightHand")
+        local rightHand = _L.LocalPlayer.Character:FindFirstChild("RightHand")
         if not rightHand then
             return 
         end
         local shootEvent = gun:FindFirstChild("Shoot")
         if trg == findMurderer() then
             if _G.Combat.WallbangSheriff() then
-                shootEvent:FireServer(CFrame.new(getAvailableSpace(_G.GetPredictedPosition(trg), 15)), CFrame.new((_G.GetPredictedPosition(trg))))
+                shootEvent:FireServer(CFrame.new(getAvailableSpace(getPredictedPosition(trg), 15)), CFrame.new((getPredictedPosition(trg))))
             else
-                shootEvent:FireServer(CFrame.new(rightHand.Position), CFrame.new((_G.GetPredictedPosition(trg))))
+                shootEvent:FireServer(CFrame.new(rightHand.Position), CFrame.new((getPredictedPosition(trg))))
             end
         else
-            shootEvent:FireServer(CFrame.new(getAvailableSpace(_G.GetPredictedPosition(trg), 15)), CFrame.new((_G.GetPredictedPosition(trg))))
+            shootEvent:FireServer(CFrame.new(getAvailableSpace(getPredictedPosition(trg), 15)), CFrame.new((getPredictedPosition(trg))))
         end
     end
     _G.Combat.WallbangSheriff = makeSetting(false, RefreshAll)
@@ -1309,7 +2460,7 @@ do
         if SpeedGlitch or not _G.Movement.SpeedGlitchEnabled() then
             return 
         end
-        SpeedGlitch = RunService.Heartbeat:Connect(function(delta)
+        SpeedGlitch = _L.RunService.Heartbeat:Connect(function(delta)
             if not (character and humanoid and humanoid.Parent) then
                 return 
             end
@@ -1349,12 +2500,17 @@ do
     local savedStartCFrame = nil
     local savedGhostLinearVel = nil
     local savedGhostAngularVel = nil
+    local savedGhostCFrame = nil
+    local pendingTarget = nil
+    local pendingGhost = nil
     local slamState = {
         enabled = false,
         ghost = false,
         target = nil,
         loc = CFrame.new(),
     }
+    local lastTargetState = nil
+    local lastFloorMaterial = nil
     local function getRootJoint(character)
         if not character then
             return nil
@@ -1375,6 +2531,7 @@ do
     end
     local shakeDir = 1
     local ghostClone = nil
+    local ghostChar = nil
     local ghostParts = {
     }
     local function removeGhostClone()
@@ -1383,17 +2540,24 @@ do
             ghostClone:Destroy()
             ghostClone = nil
         end
+        ghostChar = nil
     end
     local function createGhostClone(char)
         removeGhostClone()
         if not char then
             return nil
         end
+        local charRoot = char:FindFirstChild("HumanoidRootPart")
+        if not charRoot then
+            return nil
+        end
         local oldArchivable = char.Archivable
         char.Archivable = true
-        local clone = char:Clone()
+        local ok, clone = pcall(function()
+            return char:Clone()
+        end)
         char.Archivable = oldArchivable
-        if not clone then
+        if not ok or not clone then
             return nil
         end
         clone.Name = "DesyncGhost"
@@ -1410,17 +2574,18 @@ do
                 if desc.Name == "HumanoidRootPart" then
                     desc.Transparency = 1
                 else
-                    desc.Transparency = 0.5
+                    desc.Transparency = 0
                 end
                 ghostParts[#ghostParts + 1] = {
                     part = desc,
-                    offset = desc.CFrame:ToObjectSpace(char:GetPivot()),
+                    offset = charRoot.CFrame:ToObjectSpace(desc.CFrame),
                 }
             elseif desc:IsA("Decal") or desc:IsA("Texture") then
                 desc.Transparency = 0.5
             end
         end
         clone.Parent = workspace
+        ghostChar = char
         return clone
     end
     local function moveGhostFast(targetCFrame)
@@ -1435,121 +2600,126 @@ do
             end
         end
     end
-    function _L.hasInvisT()
+    local function hasInvisT()
         return type(invisT) == "table"
     end
-    function _L.setInvisEnabled(val)
-        if _L.hasInvisT() then
+    local function setInvisEnabled(val)
+        if hasInvisT() then
             invisT.enabled = val
         end
     end
-    function _L.saveInvisState()
-        if _L.hasInvisT() then
+    local function saveInvisState()
+        if hasInvisT() then
             invisT.fling = invisT.enabled
         end
     end
-    function _L.restoreInvisState()
-        if _L.hasInvisT() and invisT.fling ~= nil then
+    local function restoreInvisState()
+        if hasInvisT() and invisT.fling ~= nil then
             invisT.enabled = invisT.fling
         end
     end
-    function _L.applyHorizontalFling(character, pushDir, power, spinPower)
-        local horizVel = Vector3.new(pushDir.X * power, 0, pushDir.Z * power)
-        for _, desc in ipairs(character:GetDescendants()) do
-            if desc:IsA("BasePart") then
-                desc.AssemblyLinearVelocity = horizVel
-                desc.AssemblyAngularVelocity = spinPower > 0 and Vector3.new(0, spinPower, 0) or Vector3.zero
-            end
+    local function StopFling(immediate)
+        if not activeFlingRunning then
+            return 
         end
-    end
-    _L.savedGhostCFrame = nil
-    function _L.StopFling(immediate)
-        local wasGhost = slamState.ghost
+        local myStopSession = flingSessionId
         local returnLinVel = savedGhostLinearVel
         local returnAngVel = savedGhostAngularVel
-        local returnGhostCF = _L.savedGhostCFrame or slamState.loc
+        local targetCFrame = slamState.loc
         savedGhostLinearVel = nil
         savedGhostAngularVel = nil
-        _L.savedGhostCFrame = nil
+        savedGhostCFrame = nil
+        savedStartCFrame = nil
+        pendingTarget = nil
+        pendingGhost = nil
         activeFlingRunning = false
         slamState.enabled = false
         slamState.ghost = false
         slamState.target = nil
         removeGhostClone()
         local char = player.Character
+        if not char then
+            restoreInvisState()
+            return 
+        end
         local rj = getRootJoint(char)
         if rj then
             rj.Enabled = true
         end
-        local endChar = player.Character
-        local endRoot = endChar and endChar:FindFirstChild("HumanoidRootPart")
-        local endHumanoid = endChar and endChar:FindFirstChildOfClass("Humanoid")
+        local endHumanoid = char:FindFirstChildOfClass("Humanoid")
         if camera and endHumanoid then
             camera.CameraSubject = endHumanoid
         end
-        if endRoot and endRoot.Parent and savedStartCFrame then
-            if wasGhost then
-                local targetReturnCFrame = returnGhostCF
-                savedStartCFrame = nil
-                local function applyGhostRestore()
-                    if endRoot and endRoot.Parent and targetReturnCFrame then
-                        endRoot.CFrame = targetReturnCFrame
-                        if returnLinVel then
-                            endRoot.AssemblyLinearVelocity = returnLinVel
-                        end
-                        if returnAngVel then
-                            endRoot.AssemblyAngularVelocity = returnAngVel
-                        end
-                    end
-                    if endHumanoid and endHumanoid.Parent then
-                        endHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-                    end
-                    _L.restoreInvisState()
-                end
-                if immediate then
-                    applyGhostRestore()
-                else
-                    task.delay(0.05, applyGhostRestore)
-                end
-            else
-                _L.applyHorizontalFling(endChar, Vector3.zero, 0, 0)
-                local targetReturnCFrame = savedStartCFrame
-                savedStartCFrame = nil
-                local function applyDefaultRestore()
-                    if endRoot and endRoot.Parent and targetReturnCFrame then
-                        endRoot.CFrame = targetReturnCFrame
-                    end
-                    if endHumanoid and endHumanoid.Parent then
-                        endHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-                    end
-                    if endChar and endChar.Parent then
-                        _L.applyHorizontalFling(endChar, Vector3.zero, 0, 0)
-                        _L.restoreInvisState()
-                    end
-                end
-                if immediate then
-                    applyDefaultRestore()
-                else
-                    task.delay(0.05, applyDefaultRestore)
+        local function doRestore()
+            if flingSessionId ~= myStopSession then
+                return 
+            end
+            restoreInvisState()
+            if not char or not char.Parent then
+                return 
+            end
+            local root = char:FindFirstChild("HumanoidRootPart")
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if not root then
+                return 
+            end
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.AssemblyLinearVelocity = Vector3.zero
+                    part.AssemblyAngularVelocity = Vector3.zero
                 end
             end
+            if targetCFrame then
+                root.CFrame = targetCFrame
+                if returnLinVel then
+                    root.AssemblyLinearVelocity = returnLinVel
+                end
+                if returnAngVel then
+                    root.AssemblyAngularVelocity = returnAngVel
+                end
+            end
+            if hum and hum.Parent then
+                hum.PlatformStand = false
+                pcall(function()
+                    hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+                end)
+                task.wait(0.1)
+                if flingSessionId ~= myStopSession then
+                    return 
+                end
+                pcall(function()
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end)
+            end
+        end
+        if immediate then
+            doRestore()
+        else
+            task.delay(0.05, doRestore)
         end
     end
-    _L.rayParams = RaycastParams.new()
-    _L.rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    _L.cachedPing = 0.05
-    _L.lastPingUpdate = 0
-    function _L.getCachedPing()
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    local rayFilterCache = {
+    }
+    local cachedPing = 0.05
+    local lastPingUpdate = 0
+    local function getCachedPing()
         local now = os.clock()
-        if (now - _L.lastPingUpdate) >= 0.25 then
-            _L.lastPingUpdate = now
+        if (now - lastPingUpdate) >= 0.25 then
+            lastPingUpdate = now
             pcall(function()
-                _L.cachedPing = player:GetNetworkPing()
+                local p = player:GetNetworkPing()
+                if type(p) == "number" and p > 0 then
+                    cachedPing = p
+                end
             end)
         end
-        return _L.cachedPing
+        return cachedPing
     end
-    function _L.createPatternTracker()
+    local function createPatternTracker()
         return {
             velHistory = {
             },
@@ -1566,9 +2736,11 @@ do
             lastValidVel = Vector3.zero,
             foreignFlingActive = false,
             foreignFlingTimer = 0,
+            justLanded = false,
+            isRagdoll = false,
         }
     end
-    function _L.updatePatternAndCompensate(tracker, targetRoot, targetHum, targetVel, dt)
+    local function updatePatternAndCompensate(tracker, targetRoot, targetHum, targetVel, dt)
         local now = os.clock()
         local pos = targetRoot.Position
         local horizVel = Vector3.new(targetVel.X, 0, targetVel.Z)
@@ -1596,8 +2768,26 @@ do
             tracker.lastValidVel = targetVel
             tracker.avgSpeed = (tracker.avgSpeed == 0) and horizSpeed or (tracker.avgSpeed * 0.85 + horizSpeed * 0.15)
         end
-        local targetState = targetHum:GetState()
-        local isAirborne = (targetHum.FloorMaterial == Enum.Material.Air) and (targetState == Enum.HumanoidStateType.Jumping or targetState == Enum.HumanoidStateType.Freefall or math.abs(targetVel.Y) > 3)
+        local currentState = targetHum:GetState()
+        local isRagdoll = (currentState == Enum.HumanoidStateType.Physics or currentState == Enum.HumanoidStateType.Ragdoll or currentState == Enum.HumanoidStateType.FallingDown or currentState == Enum.HumanoidStateType.PlatformStanding or targetHum.Health <= 0 or targetHum.PlatformStand == true)
+        tracker.isRagdoll = isRagdoll
+        local currentFloor = targetHum.FloorMaterial
+        local justLanded = false
+        if not isRagdoll then
+            if (lastFloorMaterial == Enum.Material.Air or lastTargetState == Enum.HumanoidStateType.Freefall or lastTargetState == Enum.HumanoidStateType.Jumping) and currentFloor ~= Enum.Material.Air then
+                justLanded = true
+            end
+            if currentState == Enum.HumanoidStateType.Landed then
+                justLanded = true
+            end
+        end
+        lastTargetState = currentState
+        lastFloorMaterial = currentFloor
+        tracker.justLanded = justLanded
+        local isAirborne = false
+        if not isRagdoll then
+            isAirborne = (currentFloor == Enum.Material.Air) and (currentState == Enum.HumanoidStateType.Jumping or currentState == Enum.HumanoidStateType.Freefall or math.abs(targetVel.Y) > 3)
+        end
         if isAirborne and not tracker.lastAirborne then
             tracker.jumpTimestamps[#tracker.jumpTimestamps + 1] = now
         end
@@ -1606,7 +2796,7 @@ do
             table.remove(tracker.jumpTimestamps, 1)
         end
         tracker.bunnyHopFrequency = #tracker.jumpTimestamps / 3.0
-        if horizSpeed > 2 and not tracker.foreignFlingActive then
+        if horizSpeed > 2 and not tracker.foreignFlingActive and not isRagdoll then
             local dir = horizVel.Unit
             if tracker.lastHorizDir.Magnitude > 0.5 then
                 local dot = dir:Dot(tracker.lastHorizDir)
@@ -1635,31 +2825,35 @@ do
         end
         return effectiveVel, isAirborne
     end
-    function _L.flingPlayer(targetPlayer, useGhost)
-        if activeFlingRunning and slamState.target == targetPlayer and slamState.ghost == (useGhost == true) then
-            _L.StopFling(false)
-            return 
-        end
+    local function flingPlayer(targetPlayer, useGhost)
         if not targetPlayer then
             return 
         end
+        local newGhost = (useGhost == true)
+        if activeFlingRunning and slamState.target == targetPlayer and slamState.ghost == newGhost then
+            StopFling(false)
+            return 
+        end
         if activeFlingRunning then
-            flingSessionId = flingSessionId + 1
-            _L.StopFling(true)
+            pendingTarget = targetPlayer
+            pendingGhost = newGhost
+            return 
         end
         flingSessionId = flingSessionId + 1
         local mySession = flingSessionId
         activeFlingRunning = true
         slamState.enabled = true
-        slamState.ghost = (useGhost == true)
+        slamState.ghost = newGhost
         slamState.target = targetPlayer
-        _L.saveInvisState()
-        _L.setInvisEnabled(false)
-        RunService.RenderStepped:Wait()
+        lastTargetState = nil
+        lastFloorMaterial = nil
+        saveInvisState()
+        setInvisEnabled(false)
+        _L.RunService.RenderStepped:Wait()
         if not activeFlingRunning or mySession ~= flingSessionId then
             return 
         end
-        RunService.RenderStepped:Wait()
+        _L.RunService.RenderStepped:Wait()
         if not activeFlingRunning or mySession ~= flingSessionId then
             return 
         end
@@ -1668,198 +2862,236 @@ do
         end)
         local startChar = player.Character
         local startRoot = startChar and startChar:FindFirstChild("HumanoidRootPart")
-        savedStartCFrame = startRoot and startRoot.CFrame
-        savedGhostLinearVel = startRoot and startRoot.AssemblyLinearVelocity
-        savedGhostAngularVel = startRoot and startRoot.AssemblyAngularVelocity
+        if not startRoot then
+            StopFling(false)
+            return 
+        end
+        savedStartCFrame = startRoot.CFrame
+        savedGhostLinearVel = startRoot.AssemblyLinearVelocity
+        savedGhostAngularVel = startRoot.AssemblyAngularVelocity
+        savedGhostCFrame = startRoot.CFrame
+        slamState.loc = startRoot.CFrame
         local lastTargetSpeed = 0
         local cachedRootJoint = getRootJoint(startChar)
         local lastJointChar = startChar
-        local tracker = _L.createPatternTracker()
+        local tracker = createPatternTracker()
         while activeFlingRunning and mySession == flingSessionId do
-            local __DARKLUA_CONTINUE_41 = false
-            repeat
-                local dt = RunService.Heartbeat:Wait()
-                if not activeFlingRunning or mySession ~= flingSessionId then
-                    break
+            if pendingTarget then
+                slamState.target = pendingTarget
+                slamState.ghost = pendingGhost
+                pendingTarget = nil
+                pendingGhost = nil
+                tracker = createPatternTracker()
+                lastTargetState = nil
+                lastFloorMaterial = nil
+                lastTargetSpeed = 0
+                if not slamState.ghost and ghostClone then
+                    removeGhostClone()
                 end
-                if dt <= 0 then
-                    dt = 0.016
+            end
+            local dt = _L.RunService.Heartbeat:Wait()
+            if not activeFlingRunning or mySession ~= flingSessionId then
+                break
+            end
+            if dt <= 0 then
+                dt = 0.016
+            end
+            setInvisEnabled(false)
+            local char = player.Character
+            local currentTarget = slamState.target
+            local targetChar = currentTarget and currentTarget.Character
+            local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+            local myHum = char and char:FindFirstChildOfClass("Humanoid")
+            local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+            local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+            if not (targetRoot and targetHum) or targetHum.Health <= 0 then
+                break
+            end
+            local targetVel = targetRoot.AssemblyLinearVelocity
+            local targetSpeed = targetVel.Magnitude
+            if targetSpeed > 850 or (targetSpeed - lastTargetSpeed) > 610 then
+                break
+            end
+            lastTargetSpeed = targetSpeed
+            if targetRoot.Position.Y <= (defaultDestroyHeight + 15) then
+                break
+            end
+            if not (char and char.Parent and myRoot and myRoot.Parent and myHum and myHum.Health > 0) then
+                break
+            end
+            if char ~= lastJointChar then
+                lastJointChar = char
+                cachedRootJoint = getRootJoint(char)
+            end
+            if slamState.ghost then
+                if not ghostClone or not ghostClone.Parent or ghostChar ~= char then
+                    ghostClone = createGhostClone(char)
                 end
-                _L.setInvisEnabled(false)
-                local char = player.Character
-                local targetChar = targetPlayer and targetPlayer.Character
-                local myRoot = char and char:FindFirstChild("HumanoidRootPart")
-                local myHum = char and char:FindFirstChildOfClass("Humanoid")
-                local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
-                local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
-                if not (targetRoot and targetHum) or targetHum.Health <= 0 then
-                    break
+            else
+                if ghostClone then
+                    removeGhostClone()
                 end
-                local targetVel = targetRoot.AssemblyLinearVelocity
-                local targetSpeed = targetVel.Magnitude
-                if targetSpeed > 850 or (targetSpeed - lastTargetSpeed) > 610 then
-                    break
-                end
-                lastTargetSpeed = targetSpeed
-                if targetRoot.Position.Y <= (defaultDestroyHeight + 15) then
-                    break
-                end
-                if not (char and char.Parent and myRoot and myRoot.Parent and myHum and myHum.Health > 0) then
-                    __DARKLUA_CONTINUE_41 = true
-                    break
-                end
-                if char ~= lastJointChar then
-                    lastJointChar = char
-                    cachedRootJoint = getRootJoint(char)
-                end
+            end
+            if camera then
                 if slamState.ghost then
-                    if not ghostClone or not ghostClone.Parent then
-                        ghostClone = createGhostClone(char)
+                    if myHum and camera.CameraSubject ~= myHum then
+                        camera.CameraSubject = myHum
                     end
-                else
-                    if ghostClone then
-                        removeGhostClone()
+                elseif camera.CameraSubject ~= targetHum then
+                    camera.CameraSubject = targetHum
+                end
+            end
+            local savedVel = myRoot.AssemblyLinearVelocity
+            if savedVel.Magnitude < 0.01 then
+                savedVel = Vector3.new(0, 0.01, 0)
+                myRoot.AssemblyLinearVelocity = savedVel
+            end
+            local savedAngVel = myRoot.AssemblyAngularVelocity
+            if slamState.ghost then
+                savedGhostLinearVel = savedVel
+                savedGhostAngularVel = savedAngVel
+            end
+            slamState.loc = myRoot.CFrame
+            local effectiveVel, isAirborne = updatePatternAndCompensate(tracker, targetRoot, targetHum, targetVel, dt)
+            local justLanded = tracker.justLanded
+            local isRagdoll = tracker.isRagdoll
+            local myPing = getCachedPing()
+            local baseHorizPred = (myPing * 4.5) + 0.035
+            local strafeScale = 1.0 - (tracker.strafeJitter * 0.55)
+            local horizPredTime = baseHorizPred * strafeScale
+            local bhopBoost = math.clamp(tracker.bunnyHopFrequency * 0.04, 0, 0.08)
+            local jumpPredTime = math.clamp((myPing * 2.2) + 0.04 + bhopBoost, 0.05, 0.34)
+            local clampedTargetVel = effectiveVel
+            if clampedTargetVel.Magnitude > 100 then
+                clampedTargetVel = clampedTargetVel.Unit * 100
+            end
+            local gravity = workspace.Gravity
+            local predY = 0
+            if isRagdoll or targetHum.Health <= 0 then
+                predY = 0
+            elseif justLanded then
+                predY = 0
+            elseif isAirborne then
+                local rawJumpY = (clampedTargetVel.Y * jumpPredTime) - (0.5 * gravity * (jumpPredTime ^ 2))
+                if rawJumpY < 0 then
+                    local hip = targetHum.HipHeight
+                    if type(hip) ~= "number" or hip <= 0 then
+                        hip = 2
                     end
-                    if camera and camera.CameraSubject ~= targetHum then
-                        camera.CameraSubject = targetHum
+                    local hipOffset = hip + (targetRoot.Size.Y * 0.5)
+                    rayFilterCache[1] = char
+                    rayFilterCache[2] = targetChar
+                    rayParams.FilterDescendantsInstances = rayFilterCache
+                    local rayResult = workspace:Raycast(targetRoot.Position, Vector3.new(0, rawJumpY - hipOffset - 1, 0), rayParams)
+                    if rayResult then
+                        local maxDrop = (rayResult.Position.Y + hipOffset) - targetRoot.Position.Y
+                        rawJumpY = math.max(rawJumpY, maxDrop)
                     end
                 end
-                local savedVel = myRoot.AssemblyLinearVelocity
-                if savedVel.Magnitude < 0.01 then
-                    savedVel = Vector3.new(0, 0.01, 0)
-                    myRoot.AssemblyLinearVelocity = savedVel
-                end
-                local savedAngVel = myRoot.AssemblyAngularVelocity
-                if slamState.ghost then
-                    savedGhostLinearVel = savedVel
-                    savedGhostAngularVel = savedAngVel
-                end
-                slamState.loc = myRoot.CFrame
-                local effectiveVel, isAirborne = _L.updatePatternAndCompensate(tracker, targetRoot, targetHum, targetVel, dt)
-                local myPing = _L.getCachedPing()
-                local baseHorizPred = (myPing * 4.5) + 0.035
-                local strafeScale = 1.0 - (tracker.strafeJitter * 0.55)
-                local horizPredTime = baseHorizPred * strafeScale
-                local bhopBoost = math.clamp(tracker.bunnyHopFrequency * 0.04, 0, 0.08)
-                local jumpPredTime = math.clamp((myPing * 2.2) + 0.04 + bhopBoost, 0.05, 0.34)
-                local clampedTargetVel = effectiveVel
-                if clampedTargetVel.Magnitude > 100 then
-                    clampedTargetVel = clampedTargetVel.Unit * 100
-                end
-                local gravity = workspace.Gravity
-                local predY = 0
-                if isAirborne then
-                    local rawJumpY = (clampedTargetVel.Y * jumpPredTime) - (0.5 * gravity * (jumpPredTime ^ 2))
-                    if rawJumpY < 0 then
-                        local hipOffset = (targetHum.HipHeight > 0 and targetHum.HipHeight or 2) + (targetRoot.Size.Y * 0.5)
-                        _L.rayParams.FilterDescendantsInstances = {
-                            char,
-                            targetChar,
-                        }
-                        local rayResult = workspace:Raycast(targetRoot.Position, Vector3.new(0, rawJumpY - hipOffset - 1, 0), _L.rayParams)
-                        if rayResult then
-                            local maxDrop = (rayResult.Position.Y + hipOffset) - targetRoot.Position.Y
-                            rawJumpY = math.max(rawJumpY, maxDrop)
-                        end
-                    end
-                    predY = math.min(rawJumpY, 7)
-                elseif tracker.bunnyHopFrequency > 0.65 then
-                    local predictedJumpVel = targetHum.JumpPower > 0 and targetHum.JumpPower or 50
-                    local nextHopTime = math.min(jumpPredTime * 0.65, 0.14)
-                    predY = math.clamp((predictedJumpVel * nextHopTime) - (0.5 * gravity * (nextHopTime ^ 2)), 0, 4.5)
-                else
-                    predY = clampedTargetVel.Y * horizPredTime * 0.15
-                end
-                local predOffset = Vector3.new(clampedTargetVel.X * horizPredTime, predY, clampedTargetVel.Z * horizPredTime)
-                if tracker.foreignFlingActive then
-                    predOffset = predOffset * 0.5
-                end
-                shakeDir = -shakeDir
-                local shakeOffset = Vector3.zero
-                if clampedTargetVel.Magnitude > 1 then
-                    local dir = clampedTargetVel.Unit
-                    local yMult = isAirborne and 0.25 or 0
-                    local shakeRadius = 5 + (tracker.strafeJitter * 2.5)
-                    shakeOffset = Vector3.new(dir.X, dir.Y * yMult, dir.Z) * (shakeRadius * shakeDir)
-                end
-                local slamPos = targetRoot.Position + predOffset + shakeOffset + Vector3.new(0, 1, 0)
-                local _, currentYRot, _ = slamState.loc:ToEulerAnglesYXZ()
-                local targetDesyncCFrame = CFrame.new(slamPos) * CFrame.Angles(0, currentYRot, 0)
-                if slamState.ghost and ghostClone then
-                    moveGhostFast(targetDesyncCFrame)
-                end
-                if cachedRootJoint and cachedRootJoint.Parent then
-                    cachedRootJoint.Enabled = false
-                end
-                myRoot.CFrame = targetDesyncCFrame
-                myRoot.AssemblyLinearVelocity = Vector3.new(savedVel.X, -50000, savedVel.Z)
-                myRoot.AssemblyAngularVelocity = savedAngVel
-                RunService.RenderStepped:Wait()
-                if not activeFlingRunning or mySession ~= flingSessionId then
-                    if cachedRootJoint and cachedRootJoint.Parent then
-                        cachedRootJoint.Enabled = true
-                    end
-                    break
-                end
-                if myRoot and myRoot.Parent and slamState.ghost then
-                    myRoot.CFrame = slamState.loc
-                    myRoot.AssemblyLinearVelocity = savedVel
-                    myRoot.AssemblyAngularVelocity = savedAngVel
-                end
+                predY = math.clamp(rawJumpY, -8, 7)
+            elseif tracker.bunnyHopFrequency > 0.65 then
+                local predictedJumpVel = targetHum.JumpPower > 0 and targetHum.JumpPower or 50
+                local nextHopTime = math.min(jumpPredTime * 0.65, 0.14)
+                predY = math.clamp((predictedJumpVel * nextHopTime) - (0.5 * gravity * (nextHopTime ^ 2)), 0, 4.5)
+            else
+                predY = clampedTargetVel.Y * horizPredTime * 0.1
+            end
+            local predOffset = Vector3.new(clampedTargetVel.X * horizPredTime, predY, clampedTargetVel.Z * horizPredTime)
+            if isRagdoll then
+                predOffset = predOffset * 0.2
+            elseif tracker.foreignFlingActive then
+                predOffset = predOffset * 0.5
+            end
+            shakeDir = -shakeDir
+            local shakeOffset = Vector3.zero
+            if clampedTargetVel.Magnitude > 1 and not isRagdoll and not justLanded then
+                local dir = clampedTargetVel.Unit
+                local yMult = (isAirborne and not isRagdoll) and 0.25 or 0
+                local shakeRadius = 5 + (tracker.strafeJitter * 2.5)
+                shakeOffset = Vector3.new(dir.X, dir.Y * yMult, dir.Z) * (shakeRadius * shakeDir)
+            end
+            local yOffset = isRagdoll and 0 or 1
+            local slamPos = targetRoot.Position + predOffset + shakeOffset + Vector3.new(0, yOffset, 0)
+            local lookVec = slamState.loc.LookVector
+            local flatLook = Vector3.new(lookVec.X, 0, lookVec.Z)
+            if flatLook.Magnitude < 0.01 then
+                flatLook = Vector3.new(0, 0, -1)
+            else
+                flatLook = flatLook.Unit
+            end
+            local targetDesyncCFrame = CFrame.lookAt(slamPos, slamPos + flatLook)
+            if cachedRootJoint and cachedRootJoint.Parent then
+                cachedRootJoint.Enabled = false
+            end
+            if slamState.ghost and ghostClone then
+                moveGhostFast(targetDesyncCFrame)
+            end
+            myRoot.CFrame = targetDesyncCFrame
+            myRoot.AssemblyLinearVelocity = Vector3.new(savedVel.X, -50000, savedVel.Z)
+            myRoot.AssemblyAngularVelocity = savedAngVel
+            _L.RunService.RenderStepped:Wait()
+            if not activeFlingRunning or mySession ~= flingSessionId then
                 if cachedRootJoint and cachedRootJoint.Parent then
                     cachedRootJoint.Enabled = true
                 end
-                __DARKLUA_CONTINUE_41 = true
-            until true
-            if not __DARKLUA_CONTINUE_41 then
                 break
+            end
+            if myRoot and myRoot.Parent then
+                myRoot.CFrame = slamState.loc
+                myRoot.AssemblyLinearVelocity = savedVel
+                myRoot.AssemblyAngularVelocity = savedAngVel
+            end
+            if cachedRootJoint and cachedRootJoint.Parent then
+                cachedRootJoint.Enabled = true
             end
         end
         if mySession == flingSessionId then
-            _L.StopFling(false)
+            StopFling(false)
         end
     end
     workspace.DescendantAdded:Connect(function(descendant)
         if descendant.Name == "GunDrop" then
-            local role = GetRole(LocalPlayer)
-            if _G.Combat.AutoGrabGun() and role == "Innocent" then
-                if not descendant.Parent then
+            if _G.Combat.AutoGrabGun() and (GetRole(_L.LocalPlayer) == "Innocent" or GetRole(_L.LocalPlayer) == "Murderer") then
+                local char = _L.LocalPlayer.Character
+                if not char or not char.PrimaryPart then
                     return 
                 end
-                local char = LocalPlayer.Character
-                if not char then
-                    return 
+                descendant:WaitForChild("TouchInterest", 2)
+                firetouchinterest(char.PrimaryPart, descendant, 0)
+                task.wait()
+                if descendant.Parent then
+                    firetouchinterest(char.PrimaryPart, descendant, 1)
                 end
-                descendant:PivotTo(char.PrimaryPart.CFrame)
             end
         end
     end)
-    _L.TracerEvent = ReplicatedStorage:WaitForChild("ClientServices").WeaponService:WaitForChild("GunFired")
+    local TracerEvent = ReplicatedStorage:WaitForChild("ClientServices").WeaponService:WaitForChild("GunFired")
     _G.Visuals.TRClifeTime = 2
     _G.Visuals.TRCFADE_STUDS = 0.25
     _G.Visuals.TRCENABLED = makeSetting(false, refreshAll())
     _G.Visuals.TRCLOCALONLY = makeSetting(false, refreshAll())
     _G.Visuals.TRCCOLOR = ColorSequence.new(Color3.fromHex("ff80e1"))
-    _L.TracerEvent.OnClientEvent:Connect(function(hnd, strp, endp)
+    TracerEvent.OnClientEvent:Connect(function(hnd, strp, endp)
         if not hnd or not endp or not _G.Visuals.TRCENABLED() then
             return 
         end
-        local startPos
-        if LocalPlayer.Character:FindFirstChild(hnd.Parent.Name) then
-            startPos = hnd.Position
-        else
-            startPos = LocalPlayer.Character.RightHand.Position
-        end
-        local endPos = endp
         local plrt
-        if LocalPlayer.Character:FindFirstChild(hnd.Parent.Name) then
+        if _L.LocalPlayer.Character and _L.LocalPlayer.Character:FindFirstChild(hnd.Parent.Name) then
             plrt = hnd.Parent.Parent
         else
             plrt = hnd.Parent.Parent.Parent
         end
-        if _G.Visuals.TRCLOCALONLY() and plrt.Name ~= LocalPlayer.Name then
+        if not plrt or (_G.Visuals.TRCLOCALONLY() and plrt.Name ~= _L.LocalPlayer.Name) then
             return 
         end
+        local startPos
+        if hnd:IsA("BasePart") then
+            startPos = hnd.Position
+        else
+            local rightHand = plrt:FindFirstChild("RightHand") or plrt:FindFirstChild("Right Arm")
+            startPos = rightHand and rightHand.Position or plrt:GetPivot().Position
+        end
+        local endPos = endp
         local distance = (endPos - startPos).Magnitude
         if distance < 0.1 then
             return 
@@ -1914,34 +3146,34 @@ do
             end)
         end)
     end)
-    _L.AssetService = game:GetService("AssetService")
-    _L.PathfindingService = game:GetService("PathfindingService")
-    _L.AnimationClipProvider = game:GetService("AnimationClipProvider")
-    _L.SCALE_MULTIPLIER = 0.75
-    _L.FOLLOW_DISTANCE = 6
-    _L.TELEPORT_DISTANCE = 80
-    _L.REPATH_DISTANCE = 6
-    _L.FOLLOWER_VISIBLE = true
-    _L.SHIRT_ID = 139118942165678
-    _L.PANTS_ID = 16369992173
-    _L.GRAPHIC_TSHIRT_ID = 0
-    _L.FACE_ID = 0
-    _L.SKIN_COLOR = Color3.fromRGB(255, 255, 255)
-    _L.ACCESSORY_IDS = {
+    local AssetService = game:GetService("AssetService")
+    local PathfindingService = game:GetService("PathfindingService")
+    local AnimationClipProvider = game:GetService("AnimationClipProvider")
+    local SCALE_MULTIPLIER = 0.75
+    local FOLLOW_DISTANCE = 6
+    local TELEPORT_DISTANCE = 80
+    local REPATH_DISTANCE = 6
+    local FOLLOWER_VISIBLE = true
+    local SHIRT_ID = 139118942165678
+    local PANTS_ID = 16369992173
+    local GRAPHIC_TSHIRT_ID = 0
+    local FACE_ID = 0
+    local SKIN_COLOR = Color3.fromRGB(255, 255, 255)
+    local ACCESSORY_IDS = {
         12333387301,
         129243679434579,
         13735114082,
     }
-    _L.BODY_BUNDLE_ID = 282
-    _L.KEEP_DEFAULT_HEAD = true
-    _L.HEAD_ID = 0
-    _L.TORSO_ID = 0
-    _L.LEFT_ARM_ID = 0
-    _L.RIGHT_ARM_ID = 0
-    _L.LEFT_LEG_ID = 0
-    _L.RIGHT_LEG_ID = 0
-    _L.ANIMATION_BUNDLE_ID = 0
-    _L.ANIMATION_PACK = {
+    local BODY_BUNDLE_ID = 282
+    local KEEP_DEFAULT_HEAD = true
+    local HEAD_ID = 0
+    local TORSO_ID = 0
+    local LEFT_ARM_ID = 0
+    local RIGHT_ARM_ID = 0
+    local LEFT_LEG_ID = 0
+    local RIGHT_LEG_ID = 0
+    local ANIMATION_BUNDLE_ID = 0
+    local ANIMATION_PACK = {
         Idle = 742637544,
         Walk = 742640026,
         Run = 742638842,
@@ -1951,7 +3183,7 @@ do
         Swim = 742638445,
         SwimIdle = 742639220,
     }
-    _L.DEFAULT_ANIMATIONS = {
+    local DEFAULT_ANIMATIONS = {
         Idle = 507766666,
         Walk = 507777826,
         Run = 507767714,
@@ -1961,22 +3193,22 @@ do
         Swim = 507784897,
         SwimIdle = 507785072,
     }
-    _L.ANIMATION_LOAD_TIMEOUT = 2
-    _L.bundleCache = {
+    local ANIMATION_LOAD_TIMEOUT = 2
+    local bundleCache = {
     }
-    function _L.getBundleDescription(bundleId)
-        if _L.bundleCache[bundleId] ~= nil then
-            return _L.bundleCache[bundleId] or nil
+    local function getBundleDescription(bundleId)
+        if bundleCache[bundleId] ~= nil then
+            return bundleCache[bundleId] or nil
         end
         local result = false
         local ok, details = pcall(function()
-            return _L.AssetService:GetBundleDetailsAsync(bundleId)
+            return AssetService:GetBundleDetailsAsync(bundleId)
         end)
         if ok and details and details.Items then
             for _, item in ipairs(details.Items) do
                 if item.Type == "UserOutfit" then
                     local ok2, bundleDesc = pcall(function()
-                        return Players:GetHumanoidDescriptionFromOutfitId(item.Id)
+                        return _L.Players:GetHumanoidDescriptionFromOutfitId(item.Id)
                     end)
                     if ok2 and bundleDesc then
                         result = bundleDesc
@@ -1987,10 +3219,10 @@ do
         else
 
         end
-        _L.bundleCache[bundleId] = result
+        bundleCache[bundleId] = result
         return result or nil
     end
-    _L.BODY_PROPS = {
+    local BODY_PROPS = {
         "Head",
         "Torso",
         "LeftArm",
@@ -1998,19 +3230,20 @@ do
         "LeftLeg",
         "RightLeg",
     }
-    function _L.resolveAnimations()
-        if _L.resolvedAnimations then
-            return _L.resolvedAnimations
+    local resolvedAnimations
+    local function resolveAnimations()
+        if resolvedAnimations then
+            return resolvedAnimations
         end
         local result = {
         }
-        for name, id in pairs(_L.ANIMATION_PACK) do
+        for name, id in pairs(ANIMATION_PACK) do
             result[name] = id
         end
-        if _L.ANIMATION_BUNDLE_ID > 0 then
-            local bundleDesc = _L.getBundleDescription(_L.ANIMATION_BUNDLE_ID)
+        if ANIMATION_BUNDLE_ID > 0 then
+            local bundleDesc = getBundleDescription(ANIMATION_BUNDLE_ID)
             if bundleDesc then
-                for name in pairs(_L.ANIMATION_PACK) do
+                for name in pairs(ANIMATION_PACK) do
                     local ok, value = pcall(function()
                         return bundleDesc[name .. "Animation"]
                     end)
@@ -2020,72 +3253,72 @@ do
                 end
             end
         end
-        _L.resolvedAnimations = result
+        resolvedAnimations = result
         return result
     end
-    function _L.buildDescription()
+    local function buildDescription()
         local desc = Instance.new("HumanoidDescription")
-        desc.Shirt = _L.SHIRT_ID
-        desc.Pants = _L.PANTS_ID
-        desc.GraphicTShirt = _L.GRAPHIC_TSHIRT_ID
-        desc.Face = _L.FACE_ID
-        if _L.SKIN_COLOR then
-            desc.HeadColor = _L.SKIN_COLOR
-            desc.TorsoColor = _L.SKIN_COLOR
-            desc.LeftArmColor = _L.SKIN_COLOR
-            desc.RightArmColor = _L.SKIN_COLOR
-            desc.LeftLegColor = _L.SKIN_COLOR
-            desc.RightLegColor = _L.SKIN_COLOR
+        desc.Shirt = SHIRT_ID
+        desc.Pants = PANTS_ID
+        desc.GraphicTShirt = GRAPHIC_TSHIRT_ID
+        desc.Face = FACE_ID
+        if SKIN_COLOR then
+            desc.HeadColor = SKIN_COLOR
+            desc.TorsoColor = SKIN_COLOR
+            desc.LeftArmColor = SKIN_COLOR
+            desc.RightArmColor = SKIN_COLOR
+            desc.LeftLegColor = SKIN_COLOR
+            desc.RightLegColor = SKIN_COLOR
         end
         local bodyFromBundle = false
-        if _L.BODY_BUNDLE_ID > 0 then
-            local bundleDesc = _L.getBundleDescription(_L.BODY_BUNDLE_ID)
+        if BODY_BUNDLE_ID > 0 then
+            local bundleDesc = getBundleDescription(BODY_BUNDLE_ID)
             if bundleDesc then
                 bodyFromBundle = true
-                for _, prop in ipairs(_L.BODY_PROPS) do
+                for _, prop in ipairs(BODY_PROPS) do
                     desc[prop] = bundleDesc[prop]
                 end
-                if _L.KEEP_DEFAULT_HEAD then
+                if KEEP_DEFAULT_HEAD then
                     desc.Head = 0
-                elseif _L.HEAD_ID > 0 then
-                    desc.Head = _L.HEAD_ID
+                elseif HEAD_ID > 0 then
+                    desc.Head = HEAD_ID
                 end
-                if _L.FACE_ID == 0 and not _L.KEEP_DEFAULT_HEAD and bundleDesc.Face > 0 then
+                if FACE_ID == 0 and not KEEP_DEFAULT_HEAD and bundleDesc.Face > 0 then
                     desc.Face = bundleDesc.Face
                 end
             end
         end
         if not bodyFromBundle then
-            if _L.HEAD_ID > 0 then
-                desc.Head = _L.HEAD_ID
+            if HEAD_ID > 0 then
+                desc.Head = HEAD_ID
             end
-            if _L.TORSO_ID > 0 then
-                desc.Torso = _L.TORSO_ID
+            if TORSO_ID > 0 then
+                desc.Torso = TORSO_ID
             end
-            if _L.LEFT_ARM_ID > 0 then
-                desc.LeftArm = _L.LEFT_ARM_ID
+            if LEFT_ARM_ID > 0 then
+                desc.LeftArm = LEFT_ARM_ID
             end
-            if _L.RIGHT_ARM_ID > 0 then
-                desc.RightArm = _L.RIGHT_ARM_ID
+            if RIGHT_ARM_ID > 0 then
+                desc.RightArm = RIGHT_ARM_ID
             end
-            if _L.LEFT_LEG_ID > 0 then
-                desc.LeftLeg = _L.LEFT_LEG_ID
+            if LEFT_LEG_ID > 0 then
+                desc.LeftLeg = LEFT_LEG_ID
             end
-            if _L.RIGHT_LEG_ID > 0 then
-                desc.RightLeg = _L.RIGHT_LEG_ID
+            if RIGHT_LEG_ID > 0 then
+                desc.RightLeg = RIGHT_LEG_ID
             end
         end
-        if #_L.ACCESSORY_IDS > 0 then
+        if #ACCESSORY_IDS > 0 then
             local list = {
             }
-            for _, id in ipairs(_L.ACCESSORY_IDS) do
+            for _, id in ipairs(ACCESSORY_IDS) do
                 table.insert(list, tostring(id))
             end
             desc.HatAccessory = table.concat(list, ",")
         end
         return desc
     end
-    function _L.finishTrack(animator, anim, looped, priority)
+    local function finishTrack(animator, anim, looped, priority)
         local ok, track = pcall(function()
             return animator:LoadAnimation(anim)
         end)
@@ -2093,7 +3326,7 @@ do
             return nil
         end
         local waited = 0
-        while track.Length == 0 and waited < _L.ANIMATION_LOAD_TIMEOUT do
+        while track.Length == 0 and waited < ANIMATION_LOAD_TIMEOUT do
             waited = waited + task.wait(0.1)
         end
         if track.Length == 0 then
@@ -2104,95 +3337,96 @@ do
         track.Priority = priority
         return track
     end
-    function _L.loadTrackDirect(animator, id, looped, priority)
+    local function loadTrackDirect(animator, id, looped, priority)
         local anim = Instance.new("Animation")
         anim.AnimationId = "rbxassetid://" .. tostring(id)
-        return _L.finishTrack(animator, anim, looped, priority)
+        return finishTrack(animator, anim, looped, priority)
     end
-    function _L.loadTrackViaClip(animator, id, looped, priority)
+    local function loadTrackViaClip(animator, id, looped, priority)
         local ok, clip = pcall(function()
-            return _L.AnimationClipProvider:GetAnimationClipAsync("rbxassetid://" .. tostring(id))
+            return AnimationClipProvider:GetAnimationClipAsync("rbxassetid://" .. tostring(id))
         end)
         if not ok or not clip then
             return nil
         end
         local ok2, contentId = pcall(function()
-            return _L.AnimationClipProvider:RegisterAnimationClip(clip)
+            return AnimationClipProvider:RegisterAnimationClip(clip)
         end)
         if not ok2 or not contentId then
             return nil
         end
         local anim = Instance.new("Animation")
         anim.AnimationId = contentId
-        return _L.finishTrack(animator, anim, looped, priority)
+        return finishTrack(animator, anim, looped, priority)
     end
-    function _L.loadTrack(animator, id, looped, priority)
+    local function loadTrack(animator, id, looped, priority)
         if not id or id == 0 then
             return nil
         end
-        local track = _L.loadTrackDirect(animator, id, looped, priority)
+        local track = loadTrackDirect(animator, id, looped, priority)
         if track then
             return track
         end
-        track = _L.loadTrackViaClip(animator, id, looped, priority)
+        track = loadTrackViaClip(animator, id, looped, priority)
         if track then
             return track
         end
         return nil
     end
-    _L.connections = {
+    local follower
+    local connections = {
     }
-    _L.runToken = 0
-    function _L.applyVisibility()
-        if not _L.follower then
+    local runToken = 0
+    local function applyVisibility()
+        if not follower then
             return 
         end
-        local mod = _L.FOLLOWER_VISIBLE and 0 or 1
-        for _, d in ipairs(_L.follower:GetDescendants()) do
+        local mod = FOLLOWER_VISIBLE and 0 or 1
+        for _, d in ipairs(follower:GetDescendants()) do
             if d:IsA("BasePart") or d:IsA("Decal") then
                 d.LocalTransparencyModifier = mod
             end
         end
     end
-    function _L.setFollowerVisible(visible)
-        _L.FOLLOWER_VISIBLE = visible and true or false
-        _L.applyVisibility()
+    local function setFollowerVisible(visible)
+        FOLLOWER_VISIBLE = visible and true or false
+        applyVisibility()
     end
     function _L.cleanup()
-        _L.runToken = _L.runToken + 1
-        for _, c in ipairs(_L.connections) do
+        runToken = runToken + 1
+        for _, c in ipairs(connections) do
             c:Disconnect()
         end
-        table.clear(_L.connections)
-        if _L.follower then
-            _L.follower:Destroy()
+        table.clear(connections)
+        if follower then
+            follower:Destroy()
         end
-        _L.follower = nil
+        follower = nil
     end
-    function _L.spawnFollower(character)
+    local function spawnFollower(character)
         _L.cleanup()
-        local myToken = _L.runToken
+        local myToken = runToken
         local root = character:WaitForChild("HumanoidRootPart")
         local humanoid = character:WaitForChild("Humanoid")
-        local animations = _L.resolveAnimations()
-        local model = Players:CreateHumanoidModelFromDescription(_L.buildDescription(), Enum.HumanoidRigType.R15)
+        local animations = resolveAnimations()
+        local model = _L.Players:CreateHumanoidModelFromDescription(buildDescription(), Enum.HumanoidRigType.R15)
         model.Name = "Follower_" .. player.Name
         local fHumanoid = model:WaitForChild("Humanoid")
         local fRoot = model:WaitForChild("HumanoidRootPart")
         fHumanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-        if _L.runToken ~= myToken then
+        if runToken ~= myToken then
             model:Destroy()
             return 
         end
         model:PivotTo(root.CFrame * CFrame.new(3, 0, 3))
         model.Parent = workspace
-        _L.follower = model
-        local scale = character:GetScale() * _L.SCALE_MULTIPLIER
+        follower = model
+        local scale = character:GetScale() * SCALE_MULTIPLIER
         model:ScaleTo(scale)
-        _L.applyVisibility()
-        table.insert(_L.connections, model.DescendantAdded:Connect(function(d)
+        applyVisibility()
+        table.insert(connections, model.DescendantAdded:Connect(function(d)
             if d:IsA("BasePart") or d:IsA("Decal") then
-                d.LocalTransparencyModifier = _L.FOLLOWER_VISIBLE and 0 or 1
+                d.LocalTransparencyModifier = FOLLOWER_VISIBLE and 0 or 1
             end
         end))
         local function noCollide(a, b)
@@ -2210,7 +3444,7 @@ do
                 end
             end
         end
-        table.insert(_L.connections, character.DescendantAdded:Connect(function(cp)
+        table.insert(connections, character.DescendantAdded:Connect(function(cp)
             if cp:IsA("BasePart") then
                 for _, fp in ipairs(model:GetDescendants()) do
                     if fp:IsA("BasePart") then
@@ -2219,7 +3453,7 @@ do
                 end
             end
         end))
-        table.insert(_L.connections, model.DescendantAdded:Connect(function(fp)
+        table.insert(connections, model.DescendantAdded:Connect(function(fp)
             if fp:IsA("BasePart") then
                 for _, cp in ipairs(character:GetDescendants()) do
                     if cp:IsA("BasePart") then
@@ -2332,14 +3566,14 @@ do
         for _, spec in ipairs(specs) do
             task.spawn(function()
                 local name, looped, priority, setter = spec[1], spec[2], spec[3], spec[4]
-                local track = _L.loadTrack(animator, animations[name], looped, priority)
+                local track = loadTrack(animator, animations[name], looped, priority)
                 if not track then
                     if animations[name] and animations[name] > 0 then
 
                     end
-                    track = _L.loadTrack(animator, _L.DEFAULT_ANIMATIONS[name], looped, priority)
+                    track = loadTrack(animator, DEFAULT_ANIMATIONS[name], looped, priority)
                 end
-                if _L.runToken ~= myToken then
+                if runToken ~= myToken then
                     return 
                 end
                 setter(track)
@@ -2347,14 +3581,14 @@ do
                 updateLocomotion(Vector3.new(v.X, 0, v.Z).Magnitude)
             end)
         end
-        table.insert(_L.connections, fHumanoid.Running:Connect(updateLocomotion))
-        table.insert(_L.connections, fHumanoid.Climbing:Connect(function(speed)
+        table.insert(connections, fHumanoid.Running:Connect(updateLocomotion))
+        table.insert(connections, fHumanoid.Climbing:Connect(function(speed)
             if climb then
                 play(climb)
                 climb:AdjustSpeed(speed / 5)
             end
         end))
-        table.insert(_L.connections, fHumanoid.Swimming:Connect(function(speed)
+        table.insert(connections, fHumanoid.Swimming:Connect(function(speed)
             if speed > 1 and swim then
                 play(swim)
             else
@@ -2367,7 +3601,7 @@ do
             local v = fRoot.AssemblyLinearVelocity
             return Vector3.new(v.X, 0, v.Z).Magnitude
         end
-        table.insert(_L.connections, fHumanoid.StateChanged:Connect(function(_, new)
+        table.insert(connections, fHumanoid.StateChanged:Connect(function(_, new)
             if new == S.Jumping then
                 jumpStarted = os.clock()
                 play(jump or fall)
@@ -2378,7 +3612,7 @@ do
                 end
                 if delayTime > 0 then
                     task.delay(delayTime, function()
-                        if _L.runToken == myToken and fHumanoid:GetState() == S.Freefall then
+                        if runToken == myToken and fHumanoid:GetState() == S.Freefall then
                             play(fall)
                         end
                     end)
@@ -2395,7 +3629,7 @@ do
         end))
         task.spawn(function()
             local function alive()
-                return _L.runToken == myToken and model.Parent ~= nil
+                return runToken == myToken and model.Parent ~= nil
             end
             local pathParams = {
                 AgentRadius = 2 * scale,
@@ -2409,11 +3643,11 @@ do
             }
             local path
             local okPath = pcall(function()
-                path = _L.PathfindingService:CreatePath(pathParams)
+                path = PathfindingService:CreatePath(pathParams)
             end)
             if not okPath or not path then
                 pathParams.AgentCanClimb = nil
-                path = _L.PathfindingService:CreatePath(pathParams)
+                path = PathfindingService:CreatePath(pathParams)
             end
             local function isSwimming()
                 return fHumanoid:GetState() == Enum.HumanoidStateType.Swimming
@@ -2509,7 +3743,7 @@ do
                                 doJump()
                             end
                         end
-                        if (root.Position - goal).Magnitude > _L.REPATH_DISTANCE and not inAir() then
+                        if (root.Position - goal).Magnitude > REPATH_DISTANCE and not inAir() then
                             break
                         end
                         if isSwimming() then
@@ -2532,7 +3766,7 @@ do
                     if not alive() then
                         return 
                     end
-                    if (root.Position - goal).Magnitude > _L.REPATH_DISTANCE then
+                    if (root.Position - goal).Magnitude > REPATH_DISTANCE then
                         return 
                     end
                     if isSwimming() or (not reached and not jumped) then
@@ -2541,7 +3775,7 @@ do
                 end
             end
             while alive() do
-                local __DARKLUA_CONTINUE_59 = false
+                local __DARKLUA_CONTINUE_98 = false
                 repeat
                     fHumanoid.WalkSpeed = humanoid.WalkSpeed
                     fHumanoid.UseJumpPower = humanoid.UseJumpPower
@@ -2552,29 +3786,29 @@ do
                     end
                     if not (root.Parent and fRoot.Parent) then
                         task.wait(0.2)
-                        __DARKLUA_CONTINUE_59 = true
+                        __DARKLUA_CONTINUE_98 = true
                         break
                     end
                     local myPos = fRoot.Position
                     local goal = root.Position
                     local offset = goal - myPos
                     local flat = Vector3.new(offset.X, 0, offset.Z).Magnitude
-                    if inAir() and offset.Magnitude <= _L.TELEPORT_DISTANCE then
+                    if inAir() and offset.Magnitude <= TELEPORT_DISTANCE then
                         task.wait(0.05)
-                        __DARKLUA_CONTINUE_59 = true
+                        __DARKLUA_CONTINUE_98 = true
                         break
                     end
                     local blocked, jumpable, obstacleDist = false, false, 0
-                    if flat > _L.FOLLOW_DISTANCE and not isSwimming() then
+                    if flat > FOLLOW_DISTANCE and not isSwimming() then
                         blocked, jumpable, obstacleDist = analyzeObstacle(goal)
                         if blocked and not jumpable then
                             usePathUntil = os.clock() + 2
                         end
                     end
-                    if offset.Magnitude > _L.TELEPORT_DISTANCE then
+                    if offset.Magnitude > TELEPORT_DISTANCE then
                         model:PivotTo(root.CFrame * CFrame.new(3, 0, 3))
                         task.wait(0.2)
-                    elseif flat <= _L.FOLLOW_DISTANCE and math.abs(offset.Y) < 6 then
+                    elseif flat <= FOLLOW_DISTANCE and math.abs(offset.Y) < 6 then
                         fHumanoid:MoveTo(myPos)
                         task.wait(0.2)
                     elseif isSwimming() then
@@ -2609,24 +3843,24 @@ do
                             end
                         end
                     end
-                    __DARKLUA_CONTINUE_59 = true
+                    __DARKLUA_CONTINUE_98 = true
                 until true
-                if not __DARKLUA_CONTINUE_59 then
+                if not __DARKLUA_CONTINUE_98 then
                     break
                 end
             end
         end)
     end
-    player.CharacterAdded:Connect(_L.spawnFollower)
+    player.CharacterAdded:Connect(spawnFollower)
     player.CharacterRemoving:Connect(_L.cleanup)
     if player.Character then
-        task.spawn(_L.spawnFollower, player.Character)
+        task.spawn(spawnFollower, player.Character)
     end
-    _L.localPlayer = Players.LocalPlayer
-    _L.connections = {
+    local localPlayer = _L.Players.LocalPlayer
+    local connections = {
     }
     _G.Main.Antifling = false
-    function _L.setupCharacterCollision(character)
+    local function setupCharacterCollision(character)
         local function disableCollide(part)
             if _G.Main.Antifling and part:IsA("BasePart") then
                 part.CanCollide = false
@@ -2636,7 +3870,7 @@ do
             disableCollide(part)
         end
         local childAddedConn = character.ChildAdded:Connect(disableCollide)
-        local steppedConn = RunService.Stepped:Connect(function()
+        local steppedConn = _L.RunService.Stepped:Connect(function()
             if _G.Main.Antifling and character:IsDescendantOf(workspace) then
                 for _, part in ipairs(character:GetChildren()) do
                     if part:IsA("BasePart") and part.CanCollide then
@@ -2650,29 +3884,29 @@ do
             steppedConn:Disconnect()
         end)
     end
-    function _L.trackPlayer(player)
-        if player == _L.localPlayer then
+    local function trackPlayer(player)
+        if player == localPlayer then
             return 
         end
-        local charAddedConn = player.CharacterAdded:Connect(_L.setupCharacterCollision)
+        local charAddedConn = player.CharacterAdded:Connect(setupCharacterCollision)
         if player.Character then
-            _L.setupCharacterCollision(player.Character)
+            setupCharacterCollision(player.Character)
         end
-        _L.connections[player] = charAddedConn
+        connections[player] = charAddedConn
     end
-    function _L.untrackPlayer(player)
-        if _L.connections[player] then
-            _L.connections[player]:Disconnect()
-            _L.connections[player] = nil
+    local function untrackPlayer(player)
+        if connections[player] then
+            connections[player]:Disconnect()
+            connections[player] = nil
         end
     end
-    for _, player in ipairs(Players:GetPlayers()) do
-        _L.trackPlayer(player)
+    for _, player in ipairs(_L.Players:GetPlayers()) do
+        trackPlayer(player)
     end
-    Players.PlayerAdded:Connect(_L.trackPlayer)
-    Players.PlayerRemoving:Connect(_L.untrackPlayer)
-    _L.flingThread = nil
-    function _L.StartWalkFling()
+    _L.Players.PlayerAdded:Connect(trackPlayer)
+    _L.Players.PlayerRemoving:Connect(untrackPlayer)
+    local flingThread = nil
+    local function StartWalkFling()
         function getRoot(char)
             if char and char:FindFirstChildOfClass("Humanoid") then
                 return char:FindFirstChildOfClass("Humanoid").RootPart
@@ -2680,27 +3914,27 @@ do
                 return nil
             end
         end
-        if _L.flingThread then
+        if flingThread then
             return 
         end
-        _L.flingThread = task.spawn(function()
+        flingThread = task.spawn(function()
             local movel = 0.1
             while true do
-                RunService.Heartbeat:Wait()
+                _L.RunService.Heartbeat:Wait()
                 local character = player.Character
                 local root = getRoot(character)
                 while not (character and character.Parent and root and root.Parent) do
-                    RunService.Heartbeat:Wait()
+                    _L.RunService.Heartbeat:Wait()
                     character = player.Character
                     root = getRoot(character)
                 end
                 local vel = root.Velocity
                 root.Velocity = vel * 10000 + Vector3.new(0, -10000, 0)
-                RunService.RenderStepped:Wait()
+                _L.RunService.RenderStepped:Wait()
                 if character and character.Parent and root and root.Parent then
                     root.Velocity = vel
                 end
-                RunService.Stepped:Wait()
+                _L.RunService.Stepped:Wait()
                 if character and character.Parent and root and root.Parent then
                     root.Velocity = vel + Vector3.new(0, movel, 0)
                     movel = movel * -1
@@ -2708,22 +3942,22 @@ do
             end
         end)
     end
-    function _L.StopWalkFling()
-        if _L.flingThread then
-            task.cancel(_L.flingThread)
-            for _, part in ipairs(_L.localPlayer.Character:GetDescendants()) do
+    local function StopWalkFling()
+        if flingThread then
+            task.cancel(flingThread)
+            for _, part in ipairs(localPlayer.Character:GetDescendants()) do
                 if part:IsA("BasePart") then
                     part.AssemblyLinearVelocity = Vector3.zero
                     part.AssemblyAngularVelocity = Vector3.zero
                 end
             end
-            _L.flingThread = nil
+            flingThread = nil
         end
     end
-    _L.desynchook = nil
-    _L.desynchook = hookmetamethod(game, "__index", newcclosure(function(self, key)
+    local desynchook = nil
+    desynchook = hookmetamethod(game, "__index", newcclosure(function(self, key)
         if not checkcaller() and key == "CFrame" then
-            local char = (player and player.Character) or (_L.localPlayer and _L.localPlayer.Character)
+            local char = (player and player.Character) or (localPlayer and localPlayer.Character)
             local rootPart = char and char:FindFirstChild("HumanoidRootPart")
             if rootPart and self == rootPart then
                 if slamState and slamState.enabled and slamState.ghost then
@@ -2734,32 +3968,34 @@ do
                 end
             end
         end
-        return _L.desynchook(self, key)
+        return desynchook(self, key)
     end))
-    RunService.Heartbeat:Connect(function()
-        if invisT.enabled and _L.localPlayer.Character then
-            local character = _L.localPlayer.Character
-            local root = character:WaitForChild("HumanoidRootPart")
-            if root then
-                invisT.old = true
-                for _, v in pairs(_L.localPlayer.Character:GetChildren()) do
-                    if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
-                        v.LocalTransparencyModifier = 0.5
-                        v.Reflectance = 0
-                    end
+    _L.RunService.Heartbeat:Connect(function()
+        local character = localPlayer.Character
+        local humanoid = character and character:FindFirstChild("Humanoid")
+        local root = character and character.PrimaryPart
+        if not invisT.busy and invisT.enabled and character and localPlayer:HasAppearanceLoaded() and root and humanoid and humanoid.Health > 0 and root.Position.Y < 5000 then
+            invisT.busy = true
+            invisT.old = true
+            for _, v in pairs(character:GetChildren()) do
+                if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
+                    v.LocalTransparencyModifier = 0.5
+                    v.Reflectance = 0
                 end
-                invisT.loc = root.CFrame
-                if root.AssemblyLinearVelocity.Magnitude < 0.01 then
-                    root.AssemblyLinearVelocity = Vector3.new(0, 0.01, 0)
-                end
-                local newCframe = invisT.loc * CFrame.new(math.random(-1000, 1000), math.random(10000, 11000), math.random(-1000, 1000))
-                root.CFrame = newCframe
-                RunService.RenderStepped:Wait()
+            end
+            invisT.loc = root.CFrame
+            if root.AssemblyLinearVelocity.Magnitude < 0.01 then
+                root.AssemblyLinearVelocity = Vector3.new(0, 0.01, 0)
+            end
+            root.CFrame = invisT.loc * CFrame.new(math.random(-1000, 1000), math.random(10000, 11000), math.random(-1000, 1000))
+            _L.RunService.RenderStepped:Wait()
+            if root and root.Parent then
                 root.CFrame = invisT.loc
             end
+            invisT.busy = false
         end
-        if not invisT.enabled and invisT.old then
-            for _, v in pairs(_L.localPlayer.Character:GetChildren()) do
+        if not invisT.enabled and invisT.old and character then
+            for _, v in pairs(character:GetChildren()) do
                 if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
                     v.LocalTransparencyModifier = 0
                 end
@@ -2767,31 +4003,31 @@ do
             invisT.old = false
         end
     end)
-    _L.FakeKnifeEnabled = false
-    _L.FakeKnifeOnParams = {
+    local FakeKnifeEnabled = false
+    local FakeKnifeOnParams = {
         a = nil,
         b = nil,
         c = nil,
     }
-    _L.FakeKnifeOnParams.a = Instance.new("Tool")
-    _L.FakeKnifeOnParams.a.Name = "FakeKnife"
-    _L.FakeKnifeOnParams.a.WorldPivot = CFrame.new(-14.458019256591797, -49.042118072509766, 129.27658081054688)
-    _L.FakeKnifeOnParams.a.TextureId = "rbxassetid://881057697"
-    _L.FakeKnifeOnParams.a.GripPos = Vector3.new(0, -1, -0.10000000149011612)
-    _L.FakeKnifeOnParams.a.Grip = CFrame.new(0, -1, -0.10000000149011612)
-    _L.FakeKnifeOnParams.b = Instance.new("Part")
-    _L.FakeKnifeOnParams.b.Name = "Handle"
-    _L.FakeKnifeOnParams.b.CFrame = CFrame.new(-14.458019256591797, -44, 129.27658081054688)
-    _L.FakeKnifeOnParams.b.BottomSurface = 0
-    _L.FakeKnifeOnParams.b.TopSurface = 0
-    _L.FakeKnifeOnParams.b.Size = Vector3.new(0.4000000059604645, 3, 0.699999988079071)
-    _L.FakeKnifeOnParams.b.Parent = _L.FakeKnifeOnParams.a
-    _L.FakeKnifeOnParams.c = Instance.new("SpecialMesh")
-    _L.FakeKnifeOnParams.c.MeshId = "rbxassetid://121944778"
-    _L.FakeKnifeOnParams.c.TextureId = "rbxassetid://121944805"
-    _L.FakeKnifeOnParams.c.MeshType = 5
-    _L.FakeKnifeOnParams.c.Parent = _L.FakeKnifeOnParams.b
-    function _L.setupKnife(knife)
+    FakeKnifeOnParams.a = Instance.new("Tool")
+    FakeKnifeOnParams.a.Name = "FakeKnife"
+    FakeKnifeOnParams.a.WorldPivot = CFrame.new(-14.458019256591797, -49.042118072509766, 129.27658081054688)
+    FakeKnifeOnParams.a.TextureId = "rbxassetid://881057697"
+    FakeKnifeOnParams.a.GripPos = Vector3.new(0, -1, -0.10000000149011612)
+    FakeKnifeOnParams.a.Grip = CFrame.new(0, -1, -0.10000000149011612)
+    FakeKnifeOnParams.b = Instance.new("Part")
+    FakeKnifeOnParams.b.Name = "Handle"
+    FakeKnifeOnParams.b.CFrame = CFrame.new(-14.458019256591797, -44, 129.27658081054688)
+    FakeKnifeOnParams.b.BottomSurface = 0
+    FakeKnifeOnParams.b.TopSurface = 0
+    FakeKnifeOnParams.b.Size = Vector3.new(0.4000000059604645, 3, 0.699999988079071)
+    FakeKnifeOnParams.b.Parent = FakeKnifeOnParams.a
+    FakeKnifeOnParams.c = Instance.new("SpecialMesh")
+    FakeKnifeOnParams.c.MeshId = "rbxassetid://121944778"
+    FakeKnifeOnParams.c.TextureId = "rbxassetid://121944805"
+    FakeKnifeOnParams.c.MeshType = 5
+    FakeKnifeOnParams.c.Parent = FakeKnifeOnParams.b
+    local function setupKnife(knife)
         if not knife then
             return 
         end
@@ -2811,7 +4047,7 @@ do
         local KnifeHitting = false
         local canDamage = false
         knife.Activated:Connect(function()
-            if not _L.FakeKnifeEnabled or KnifeHitting then
+            if not FakeKnifeEnabled or KnifeHitting then
                 return 
             end
             KnifeHitting = true
@@ -2829,7 +4065,7 @@ do
         end)
         local handle = knife:WaitForChild("Handle")
         handle.Touched:Connect(function(part)
-            if not _L.FakeKnifeEnabled or not canDamage or Hitted then
+            if not FakeKnifeEnabled or not canDamage or Hitted then
                 return 
             end
             local targetChar = part:FindFirstAncestorOfClass("Model")
@@ -2837,7 +4073,7 @@ do
                 return 
             end
             local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
-            local targetPlayer = Players:GetPlayerFromCharacter(targetChar)
+            local targetPlayer = _L.Players:GetPlayerFromCharacter(targetChar)
             if targetHum and targetHum.Health > 0 and targetPlayer then
                 Hitted = true
                 local sound = Instance.new("Sound")
@@ -2845,7 +4081,12 @@ do
                 sound.Parent = handle
                 sound.PlayOnRemove = true
                 sound:Destroy()
-                _L.flingPlayer(targetPlayer, true)
+                flingPlayer(targetPlayer, true)
+            end
+        end)
+        knife.Unequipped:Connect(function()
+            if savedGhostAngularVel ~= nil or savedGhostLinearVel ~= nil then
+                StopFling(false)
             end
         end)
     end
@@ -2858,20 +4099,20 @@ do
     end
     function _L.giveKnife()
         _L.removeKnife()
-        if not _L.FakeKnifeEnabled then
+        if not FakeKnifeEnabled then
             return 
         end
         task.wait(0.5)
-        if not _L.FakeKnifeEnabled then
+        if not FakeKnifeEnabled then
             return 
         end
-        _L.CurKnife = _L.FakeKnifeOnParams.a:Clone()
+        _L.CurKnife = FakeKnifeOnParams.a:Clone()
         _L.CurKnife.Parent = player:WaitForChild("Backpack")
-        _L.setupKnife(_L.CurKnife)
+        setupKnife(_L.CurKnife)
     end
     function _L.setFakeKnife(state)
-        _L.FakeKnifeEnabled = state
-        if _L.FakeKnifeEnabled then
+        FakeKnifeEnabled = state
+        if FakeKnifeEnabled then
             if player.Character then
                 _L.giveKnife()
             end
@@ -2880,9 +4121,397 @@ do
         end
     end
     player.CharacterAdded:Connect(_L.giveKnife)
-    if player.Character and _L.FakeKnifeEnabled then
+    if player.Character and FakeKnifeEnabled then
         _L.giveKnife()
     end
+    _L.Players = game:GetService("Players")
+    _L.RunService = game:GetService("RunService")
+    _L.UserInputService = game:GetService("UserInputService")
+    _L.LocalPlayer = _L.Players.LocalPlayer
+    _L.fly = {
+        enabled = false,
+        speed = 50,
+        ctrl = {
+            f = 0,
+            b = 0,
+            l = 0,
+            r = 0,
+        },
+        bv = nil,
+        bg = nil,
+        conn = nil,
+        inputBegan = nil,
+        inputEnded = nil,
+    }
+    function _L.getChar()
+        local char = _L.LocalPlayer.Character
+        if not char then
+            return nil
+        end
+        return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+    end
+    function _L.cleanup()
+        if _L.fly.conn then
+            _L.fly.conn:Disconnect()
+            _L.fly.conn = nil
+        end
+        if _L.fly.inputBegan then
+            _L.fly.inputBegan:Disconnect()
+            _L.fly.inputBegan = nil
+        end
+        if _L.fly.inputEnded then
+            _L.fly.inputEnded:Disconnect()
+            _L.fly.inputEnded = nil
+        end
+        if _L.fly.bv then
+            _L.fly.bv:Destroy()
+            _L.fly.bv = nil
+        end
+        if _L.fly.bg then
+            _L.fly.bg:Destroy()
+            _L.fly.bg = nil
+        end
+        local char, hrp, hum = _L.getChar()
+        if hrp then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+        if hum then
+            hum.PlatformStand = false
+            hum.AutoRotate = true
+            pcall(function()
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+            task.delay(0.1, function()
+                if hum and hum.Parent then
+                    pcall(function()
+                        hum:ChangeState(Enum.HumanoidStateType.Running)
+                    end)
+                end
+            end)
+        end
+        _L.fly.ctrl = {
+            f = 0,
+            b = 0,
+            l = 0,
+            r = 0,
+        }
+    end
+    function ToggleFly(state)
+        if state == nil then
+            state = not _L.fly.enabled
+        end
+        _L.fly.enabled = state
+        local char, hrp, hum = _L.getChar()
+        if not char or not hrp or not hum then
+            return 
+        end
+        if _L.fly.enabled then
+            _L.cleanup()
+            hum.PlatformStand = true
+            local bv = Instance.new("BodyVelocity")
+            bv.Name = "FlyBV"
+            bv.MaxForce = Vector3.new(9000000000.0, 9000000000.0, 9000000000.0)
+            bv.Velocity = Vector3.zero
+            bv.Parent = hrp
+            _L.fly.bv = bv
+            local bg = Instance.new("BodyGyro")
+            bg.Name = "FlyBG"
+            bg.MaxTorque = Vector3.new(9000000000.0, 9000000000.0, 9000000000.0)
+            bg.P = 90000.0
+            bg.CFrame = hrp.CFrame
+            bg.Parent = hrp
+            _L.fly.bg = bg
+            _L.fly.inputBegan = _L.UserInputService.InputBegan:Connect(function(input, gp)
+                if gp then
+                    return 
+                end
+                if input.KeyCode == Enum.KeyCode.W then
+                    _L.fly.ctrl.f = 1
+                elseif input.KeyCode == Enum.KeyCode.S then
+                    _L.fly.ctrl.b = -1
+                elseif input.KeyCode == Enum.KeyCode.A then
+                    _L.fly.ctrl.l = -1
+                elseif input.KeyCode == Enum.KeyCode.D then
+                    _L.fly.ctrl.r = 1
+                end
+            end)
+            _L.fly.inputEnded = _L.UserInputService.InputEnded:Connect(function(input, gp)
+                if gp then
+                    return 
+                end
+                if input.KeyCode == Enum.KeyCode.W then
+                    _L.fly.ctrl.f = 0
+                elseif input.KeyCode == Enum.KeyCode.S then
+                    _L.fly.ctrl.b = 0
+                elseif input.KeyCode == Enum.KeyCode.A then
+                    _L.fly.ctrl.l = 0
+                elseif input.KeyCode == Enum.KeyCode.D then
+                    _L.fly.ctrl.r = 0
+                end
+            end)
+            _L.fly.conn = _L.RunService.RenderStepped:Connect(function(dt)
+                if not _L.fly.enabled then
+                    return 
+                end
+                local c, h, hu = _L.getChar()
+                if not c or not h or not hu or hu.Health <= 0 then
+                    _L.fly.enabled = false
+                    _L.cleanup()
+                    return 
+                end
+                local moveDir = Vector3.zero
+                local cam = workspace.CurrentCamera.CFrame
+                local look = cam.LookVector
+                local right = cam.RightVector
+                local hasInput = (_L.fly.ctrl.f + _L.fly.ctrl.b ~= 0 or _L.fly.ctrl.l + _L.fly.ctrl.r ~= 0)
+                if hasInput then
+                    moveDir = (look * (_L.fly.ctrl.f + _L.fly.ctrl.b) + right * (_L.fly.ctrl.l + _L.fly.ctrl.r))
+                    if moveDir.Magnitude > 0 then
+                        moveDir = moveDir.Unit
+                    end
+                end
+                local targetVel = moveDir * _L.fly.speed
+                if _L.fly.bv then
+                    _L.fly.bv.Velocity = targetVel
+                end
+                if _L.fly.bg then
+                    _L.fly.bg.CFrame = cam
+                end
+            end)
+        else
+            _L.cleanup()
+        end
+    end
+    _L.LocalPlayer.CharacterAdded:Connect(function()
+        _L.fly.enabled = false
+        _L.cleanup()
+    end)
+    _L.Players = game:GetService("Players")
+    _L.RunService = game:GetService("RunService")
+    _L.UserInputService = game:GetService("UserInputService")
+    _L.LocalPlayer = _L.Players.LocalPlayer
+    _L.fly = {
+        enabled = false,
+        speed = 50,
+        ctrl = {
+            f = 0,
+            b = 0,
+            l = 0,
+            r = 0,
+        },
+        bv = nil,
+        bg = nil,
+        conn = nil,
+        inputBegan = nil,
+        inputEnded = nil,
+    }
+    function _L.getChar()
+        local char = _L.LocalPlayer.Character
+        if not char then
+            return nil
+        end
+        return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+    end
+    function _L.cleanupFly()
+        if _L.fly.conn then
+            _L.fly.conn:Disconnect()
+            _L.fly.conn = nil
+        end
+        if _L.fly.inputBegan then
+            _L.fly.inputBegan:Disconnect()
+            _L.fly.inputBegan = nil
+        end
+        if _L.fly.inputEnded then
+            _L.fly.inputEnded:Disconnect()
+            _L.fly.inputEnded = nil
+        end
+        if _L.fly.bv then
+            _L.fly.bv:Destroy()
+            _L.fly.bv = nil
+        end
+        if _L.fly.bg then
+            _L.fly.bg:Destroy()
+            _L.fly.bg = nil
+        end
+        local char, hrp, hum = _L.getChar()
+        if hrp then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+        if hum then
+            hum.PlatformStand = false
+            hum.AutoRotate = true
+            pcall(function()
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+            task.delay(0.1, function()
+                if hum and hum.Parent then
+                    pcall(function()
+                        hum:ChangeState(Enum.HumanoidStateType.Running)
+                    end)
+                end
+            end)
+        end
+        _L.fly.ctrl = {
+            f = 0,
+            b = 0,
+            l = 0,
+            r = 0,
+        }
+    end
+    function ToggleFly(state)
+        if state == nil then
+            state = not _L.fly.enabled
+        end
+        _L.fly.enabled = state
+        local char, hrp, hum = _L.getChar()
+        if not char or not hrp or not hum then
+            return 
+        end
+        if _L.fly.enabled then
+            _L.cleanupFly()
+            hum.PlatformStand = true
+            local bv = Instance.new("BodyVelocity")
+            bv.Name = "FlyBV"
+            bv.MaxForce = Vector3.new(9000000000.0, 9000000000.0, 9000000000.0)
+            bv.Velocity = Vector3.zero
+            bv.Parent = hrp
+            _L.fly.bv = bv
+            local bg = Instance.new("BodyGyro")
+            bg.Name = "FlyBG"
+            bg.MaxTorque = Vector3.new(9000000000.0, 9000000000.0, 9000000000.0)
+            bg.P = 90000.0
+            bg.CFrame = hrp.CFrame
+            bg.Parent = hrp
+            _L.fly.bg = bg
+            _L.fly.inputBegan = _L.UserInputService.InputBegan:Connect(function(input, gp)
+                if gp then
+                    return 
+                end
+                if input.KeyCode == Enum.KeyCode.W then
+                    _L.fly.ctrl.f = 1
+                elseif input.KeyCode == Enum.KeyCode.S then
+                    _L.fly.ctrl.b = -1
+                elseif input.KeyCode == Enum.KeyCode.A then
+                    _L.fly.ctrl.l = -1
+                elseif input.KeyCode == Enum.KeyCode.D then
+                    _L.fly.ctrl.r = 1
+                end
+            end)
+            _L.fly.inputEnded = _L.UserInputService.InputEnded:Connect(function(input, gp)
+                if gp then
+                    return 
+                end
+                if input.KeyCode == Enum.KeyCode.W then
+                    _L.fly.ctrl.f = 0
+                elseif input.KeyCode == Enum.KeyCode.S then
+                    _L.fly.ctrl.b = 0
+                elseif input.KeyCode == Enum.KeyCode.A then
+                    _L.fly.ctrl.l = 0
+                elseif input.KeyCode == Enum.KeyCode.D then
+                    _L.fly.ctrl.r = 0
+                end
+            end)
+            _L.fly.conn = _L.RunService.RenderStepped:Connect(function(dt)
+                if not _L.fly.enabled then
+                    return 
+                end
+                local c, h, hu = _L.getChar()
+                if not c or not h or not hu or hu.Health <= 0 then
+                    _L.fly.enabled = false
+                    _L.cleanupFly()
+                    return 
+                end
+                local moveDir = Vector3.zero
+                local cam = workspace.CurrentCamera.CFrame
+                local look = cam.LookVector
+                local right = cam.RightVector
+                local hasInput = (_L.fly.ctrl.f + _L.fly.ctrl.b ~= 0 or _L.fly.ctrl.l + _L.fly.ctrl.r ~= 0)
+                if hasInput then
+                    moveDir = (look * (_L.fly.ctrl.f + _L.fly.ctrl.b) + right * (_L.fly.ctrl.l + _L.fly.ctrl.r))
+                    if moveDir.Magnitude > 0 then
+                        moveDir = moveDir.Unit
+                    end
+                end
+                local targetVel = moveDir * _L.fly.speed
+                if _L.fly.bv then
+                    _L.fly.bv.Velocity = targetVel
+                end
+                if _L.fly.bg then
+                    _L.fly.bg.CFrame = cam
+                end
+            end)
+        else
+            _L.cleanupFly()
+        end
+    end
+    _L.noclip = {
+        enabled = false,
+        conn = nil,
+    }
+    function _L.setNoclipParts(char, state)
+        if not char then
+            return 
+        end
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = state
+            end
+        end
+    end
+    function ToggleNoclip(state)
+        if state == nil then
+            state = not _L.noclip.enabled
+        end
+        _L.noclip.enabled = state
+        local char = _L.LocalPlayer.Character
+        if not char then
+            return 
+        end
+        if _L.noclip.conn then
+            _L.noclip.conn:Disconnect()
+            _L.noclip.conn = nil
+        end
+        if _L.noclip.enabled then
+            _L.setNoclipParts(char, false)
+            _L.noclip.conn = char.DescendantAdded:Connect(function(desc)
+                if desc:IsA("BasePart") then
+                    desc.CanCollide = false
+                end
+            end)
+        else
+            _L.setNoclipParts(char, true)
+        end
+    end
+    _L.LocalPlayer.CharacterAdded:Connect(function(char)
+        _L.fly.enabled = false
+        _L.cleanupFly()
+        if _L.noclip.enabled then
+            task.wait(0.1)
+            ToggleNoclip(true)
+        end
+    end)
+    _L.WalkSpeedValue = 16
+    _L.WalkSpeedEnabled = false
+    function _L.onCharacterWalkSpeed(char)
+        if _L.WalkSpeedEnabled then
+            local hum = char:WaitForChild("Humanoid")
+            hum.WalkSpeed = _L.WalkSpeedValue
+            _L.wsconn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+                hum.WalkSpeed = _L.WalkSpeedValue
+            end)
+            hum.Died:Connect(function()
+                if _L.wsconn then
+                    _L.wsconn:Disconnect()
+                end
+            end)
+        end
+    end
+    if localPlayer.Character then
+        _L.onCharacterWalkSpeed(_L.LocalPlayer.Character)
+    end
+    localPlayer.CharacterAdded:Connect(_L.onCharacterWalkSpeed)
     ThemeManager:SetLibrary(Library)
     ThemeManager:SetFolder("femboy.gg/themes")
     ThemeManager.BuiltInThemes["Default"] = {
@@ -2900,7 +4529,7 @@ do
     SaveManager:SetFolder("femboy.gg/cfgs")
     _L.Window = Library:CreateWindow({
         Title = "femboy.gg",
-        Footer = "Ver. 0.2.3 Public beta • t.me/femboy_ggs",
+        Footer = "Ver. 0.2.4 Public beta • t.me/femboy_ggs",
         Icon = "paw-print",
         NotifySide = "Right",
         Animations = {
@@ -3000,7 +4629,7 @@ do
         edgeImage.Visible = lastState
         edgeImage.ImageTransparency = lastState and 0 or 1
         local conn
-        conn = RunService.RenderStepped:Connect(function()
+        conn = _L.RunService.RenderStepped:Connect(function()
             if not edgeImage or not edgeImage.Parent then
                 conn:Disconnect()
                 return 
@@ -3049,7 +4678,7 @@ do
         IconName = "heart",
         DisableCollapsing = true,
     })
-    _L.CurrentUser = Players.LocalPlayer
+    _L.CurrentUser = _L.Players.LocalPlayer
     _L.CurrentUserName = _L.CurrentUser.Name
     _L.CurrentUserDisplayName = _L.CurrentUser.DisplayName
     _L.CurrentUserId = tostring(_L.CurrentUser.UserId)
@@ -3100,7 +4729,7 @@ do
     })
     _L.CurrentUserFrameCount = 0
     _L.CurrentUserLastFpsCheck = tick()
-    RunService.RenderStepped:Connect(function()
+    _L.RunService.RenderStepped:Connect(function()
         _L.CurrentUserFrameCount = _L.CurrentUserFrameCount + 1
         if tick() - _L.CurrentUserLastFpsCheck >= 1 then
             _L.CurrentUserFps = _L.CurrentUserFrameCount
@@ -3148,7 +4777,7 @@ do
                 Description = _L.EnableRejoinExecute and "Rejoining..." or "Rejoining...",
                 Time = 3,
             })
-            if #Players:GetPlayers() <= 1 then
+            if #_L.Players:GetPlayers() <= 1 then
                 TeleportService:Teleport(game.PlaceId, _L.CurrentUser)
             else
                 TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, _L.CurrentUser)
@@ -3299,16 +4928,16 @@ do
         Text = "Kill All",
         Icon = "swords",
         Func = function()
-            if not _L.localPlayer.Backpack:FindFirstChild("Knife") and not _L.localPlayer.Character:FindFirstChild("Knife") then
+            if not localPlayer.Backpack:FindFirstChild("Knife") and not localPlayer.Character:FindFirstChild("Knife") then
                 return 
             end
-            if _L.localPlayer.Backpack:FindFirstChild("Knife") then
-                _L.localPlayer.Character:FindFirstChild("Humanoid"):EquipTool(_L.localPlayer.Backpack:FindFirstChild("Knife"))
+            if localPlayer.Backpack:FindFirstChild("Knife") then
+                localPlayer.Character:FindFirstChild("Humanoid"):EquipTool(localPlayer.Backpack:FindFirstChild("Knife"))
             end
-            _L.localPlayer.Character.Knife.Events.KnifeStabbed:FireServer()
-            for _, v in Players:GetChildren() do
+            localPlayer.Character.Knife.Events.KnifeStabbed:FireServer()
+            for _, v in _L.Players:GetChildren() do
                 if v.Character then
-                    _L.localPlayer.Character.Knife.Events.HandleTouched:FireServer(v.Character.PrimaryPart)
+                    localPlayer.Character.Knife.Events.HandleTouched:FireServer(v.Character.PrimaryPart)
                 end
             end
         end,
@@ -3366,11 +4995,12 @@ do
             _G.Visuals.TRCLOCALONLY(state)
         end,
     })
+    setFollowerVisible(false)
     _L.BoykisserToggle = _L.ExtraVisualsTab:AddToggle("Boykisser Enabled", {
         Text = "Boykisser Enabled",
         Default = false,
         Callback = function(state)
-            _L.setFollowerVisible(state)
+            setFollowerVisible(state)
         end,
     })
     _L.ESPToggle = _L.ESPGroupBox:AddToggle("Esp Enabled", {
@@ -3429,6 +5059,88 @@ do
         SyncToggleState = true,
         Callback = function(Value)
 
+        end,
+    })
+    _L.FlyToggle = _L.MovementGroupBox:AddToggle("FlyToggle", {
+        Text = "Enable Fly",
+        Default = false,
+        Callback = function(state)
+            ToggleFly(state)
+        end,
+    })
+    _L.FlyKeybind = _L.FlyToggle:AddKeyPicker("FlyKeybind", {
+        Default = "V",
+        Text = "Fly",
+        Mode = "Toggle",
+        Modes = {
+            "Toggle",
+            "Hold",
+        },
+        SyncToggleState = true,
+        Callback = function(Value)
+
+        end,
+    })
+    _L.FlySettings = _L.FlyToggle:AddSettings({
+        Width = 220,
+    })
+    _L.FlySpeedSlider = _L.FlySettings:AddSlider("FlySpeedSlider", {
+        Text = "Speed",
+        Default = 50,
+        Min = 10,
+        Max = 250,
+        Rounding = 0,
+        Callback = function(value)
+            _L.fly.speed = value
+        end,
+    })
+    _L.NoclipToggle = _L.MovementGroupBox:AddToggle("NoclipToggle", {
+        Text = "Enable Noclip",
+        Default = false,
+        Callback = function(state)
+            ToggleNoclip(state)
+        end,
+    })
+    _L.NoclipKeybind = _L.NoclipToggle:AddKeyPicker("NoclipKeybind", {
+        Default = "B",
+        Text = "Noclip",
+        Mode = "Toggle",
+        Modes = {
+            "Toggle",
+            "Hold",
+        },
+        SyncToggleState = true,
+        Callback = function(Value)
+
+        end,
+    })
+    _L.WalkSpeedToggle = _L.MovementGroupBox:AddToggle("WalkSpeed Toggle", {
+        Text = "Enable WalkSpeed",
+        Default = false,
+        Callback = function(state)
+            _L.WalkSpeedEnabled = state
+            if state then
+
+            else
+                if _L.wsconn then
+                    _L.wsconn:Disconnect()
+                end
+                localPlayer.Character:WaitForChild("Humanoid").WalkSpeed = game:GetService("StarterPlayer").CharacterWalkSpeed
+            end
+        end,
+    })
+    _L.WalkSpeedSettings = _L.WalkSpeedToggle:AddSettings({
+        Width = 220,
+    })
+    _L.WalkSpeedSpeedSlider = _L.WalkSpeedSettings:AddSlider("WalkSpeedSpeedSlider", {
+        Text = "Speed",
+        Default = 16,
+        Min = 1,
+        Max = 150,
+        Rounding = 0,
+        Callback = function(value)
+            _L.WalkSpeedValue = value
+            localPlayer.Character:WaitForChild("Humanoid").WalkSpeed = value
         end,
     })
     _L.TargetTabBox = _L.Tabs.Troll:AddTabbox({
@@ -4430,19 +6142,33 @@ do
                 _L.InvisToggle:SetValue(invisT.enabled)
             end,
         },
+        Fly = {
+            "Fly",
+            function(self)
+                ToggleFly(not _L.fly.enabled)
+                _L.FlyToggle:SetValue(_L.fly.enabled)
+            end,
+        },
+        Noclip = {
+            "Noclip",
+            function(self)
+                ToggleNoclip(not _L.noclip.enabled)
+                _L.NoclipToggle:SetValue(_L.noclip.enabled)
+            end,
+        },
         KillAll = {
             "Kill All",
             function(self)
-                if not _L.localPlayer.Backpack:FindFirstChild("Knife") and not _L.localPlayer.Character:FindFirstChild("Knife") then
+                if not localPlayer.Backpack:FindFirstChild("Knife") and not localPlayer.Character:FindFirstChild("Knife") then
                     return 
                 end
-                if _L.localPlayer.Backpack:FindFirstChild("Knife") then
-                    _L.localPlayer.Character:FindFirstChild("Humanoid"):EquipTool(_L.localPlayer.Backpack:FindFirstChild("Knife"))
+                if localPlayer.Backpack:FindFirstChild("Knife") then
+                    localPlayer.Character:FindFirstChild("Humanoid"):EquipTool(localPlayer.Backpack:FindFirstChild("Knife"))
                 end
-                _L.localPlayer.Character.Knife.Events.KnifeStabbed:FireServer()
-                for _, v in Players:GetChildren() do
+                localPlayer.Character.Knife.Events.KnifeStabbed:FireServer()
+                for _, v in _L.Players:GetChildren() do
                     if v.Character then
-                        _L.localPlayer.Character.Knife.Events.HandleTouched:FireServer(v.Character.PrimaryPart)
+                        localPlayer.Character.Knife.Events.HandleTouched:FireServer(v.Character.PrimaryPart)
                     end
                 end
             end,
@@ -4452,7 +6178,45 @@ do
         Shoot = nil,
         Invisibility = nil,
         KillAll = nil,
+        Fly = nil,
+        Noclip = nil,
     }
+    _L.MobileButtonsPoses = {
+    }
+    _L.LockConnections = {
+    }
+    _L.MobileGroupBox:AddToggle("LockButtonsButton", {
+        Text = "Lock Buttons",
+        Default = false,
+        Callback = function(state)
+            for name, btn in pairs(_L.MobileButtons) do
+                if btn then
+                    if _L.LockConnections[name] then
+                        _L.LockConnections[name]:Disconnect()
+                        _L.LockConnections[name] = nil
+                    end
+                    if btn.SetLocked then
+                        btn:SetLocked(state)
+                    elseif btn.CanDrag ~= nil then
+                        btn.CanDrag = not state
+                    end
+                    local uiObj = typeof(btn) == "Instance" and btn or (btn.Button or btn.Frame or btn.Holder)
+                    if uiObj then
+                        if state then
+                            _L.MobileButtonsPoses[name] = uiObj.Position
+                            _L.LockConnections[name] = uiObj:GetPropertyChangedSignal("Position"):Connect(function()
+                                if uiObj.Position ~= _L.MobileButtonsPoses[name] then
+                                    uiObj.Position = _L.MobileButtonsPoses[name]
+                                end
+                            end)
+                        else
+                            _L.MobileButtonsPoses[name] = uiObj.Position
+                        end
+                    end
+                end
+            end
+        end,
+    })
     _L.MobileGroupBox:AddToggle("ShootMobileButton", {
         Text = "Shoot Button",
         Default = false,
@@ -4495,6 +6259,34 @@ do
             end
         end,
     })
+    _L.MobileGroupBox:AddToggle("FlyMobileButton", {
+        Text = "Fly Button",
+        Default = false,
+        Callback = function(state)
+            if state then
+                _L.MobileButtons.Fly = Library:AddDraggableButton(table.unpack(_L.EMobileButtons.Fly))
+            else
+                if _L.MobileButtons.Fly then
+                    _L.MobileButtons.Fly:Destroy()
+                    _L.MobileButtons.Fly = nil
+                end
+            end
+        end,
+    })
+    _L.MobileGroupBox:AddToggle("NoclipMobileButton", {
+        Text = "Noclip Button",
+        Default = false,
+        Callback = function(state)
+            if state then
+                _L.MobileButtons.Noclip = Library:AddDraggableButton(table.unpack(_L.EMobileButtons.Noclip))
+            else
+                if _L.MobileButtons.Noclip then
+                    _L.MobileButtons.Noclip:Destroy()
+                    _L.MobileButtons.Noclip = nil
+                end
+            end
+        end,
+    })
     _L.TargetTrollTab = _L.TargetTabBox:AddTab("Target", "crosshair")
     _L.MiscTrollTab = _L.TargetTabBox:AddTab("Misc", "circle-question-mark")
     _L.MiscTrollTab:AddToggle("WalkFlingToggle", {
@@ -4502,9 +6294,9 @@ do
         Default = false,
         Callback = function(state)
             if state then
-                _L.StartWalkFling()
+                StartWalkFling()
             else
-                _L.StopWalkFling()
+                StopWalkFling()
             end
         end,
     })
@@ -4544,7 +6336,7 @@ do
     end
     function UpdatePlayerCheckboxes()
         for Plr, Checkbox in pairs(_L.PlayerCheckboxes) do
-            if Plr and Plr.Parent == Players and Checkbox then
+            if Plr and Plr.Parent == _L.Players and Checkbox then
                 _L.EnableRichText(Checkbox)
                 local NewText = _L.FormatPlayerText(Plr)
                 if Checkbox.SetText then
@@ -4566,7 +6358,7 @@ do
     end
     function _L.SelectFirstAvailablePlayer()
         for Plr, Checkbox in pairs(_L.PlayerCheckboxes) do
-            if Plr and Plr.Parent == Players then
+            if Plr and Plr.Parent == _L.Players then
                 _L.SelectedTarget = Plr
                 _L.IsUpdating = true
                 Checkbox:SetValue(true)
@@ -4577,7 +6369,7 @@ do
         _L.SelectedTarget = nil
     end
     function _L.AddPlayerCheckbox(Plr)
-        if Plr == LocalPlayer or _L.PlayerCheckboxes[Plr] then
+        if Plr == _L.LocalPlayer or _L.PlayerCheckboxes[Plr] then
             return 
         end
         local FlagName = "TrollTarget_" .. Plr.Name
@@ -4598,7 +6390,7 @@ do
                     end
                     _L.IsUpdating = false
                 else
-                    if _L.SelectedTarget == Plr and Plr.Parent == Players then
+                    if _L.SelectedTarget == Plr and Plr.Parent == _L.Players then
                         task.spawn(function()
                             task.wait()
                             local CurrentBox = _L.PlayerCheckboxes[Plr]
@@ -4651,14 +6443,14 @@ do
         end
         _L.UpdateTabboxSize()
     end
-    for _, Plr in ipairs(Players:GetPlayers()) do
+    for _, Plr in ipairs(_L.Players:GetPlayers()) do
         _L.AddPlayerCheckbox(Plr)
     end
     if not _L.SelectedTarget then
         _L.SelectFirstAvailablePlayer()
     end
-    Players.PlayerAdded:Connect(_L.AddPlayerCheckbox)
-    Players.PlayerRemoving:Connect(_L.RemovePlayerCheckbox)
+    _L.Players.PlayerAdded:Connect(_L.AddPlayerCheckbox)
+    _L.Players.PlayerRemoving:Connect(_L.RemovePlayerCheckbox)
     _L.TargetInfoGroupBox = _L.Tabs.Troll:AddGroupbox({
         Side = "Right",
         Name = "Target",
@@ -4683,7 +6475,7 @@ do
         end
     end
     function _L.UpdateTargetInfo(TargetPlr)
-        if TargetPlr and TargetPlr.Parent == Players then
+        if TargetPlr and TargetPlr.Parent == _L.Players then
             _L.DisplayNameLabel:SetText("Display Name: " .. TargetPlr.DisplayName)
             _L.UsernameLabel:SetText("Username: @" .. TargetPlr.Name)
             _L.UserIdLabel:SetText("User ID: " .. tostring(TargetPlr.UserId))
@@ -4698,7 +6490,7 @@ do
             _L.RoleLabel:SetText(string.format('Role: <font color="%s">%s</font>', HexColor, tostring(Role)))
             task.spawn(function()
                 local Success, Thumbnail = pcall(function()
-                    return Players:GetUserThumbnailAsync(TargetPlr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+                    return _L.Players:GetUserThumbnailAsync(TargetPlr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
                 end)
                 if Success and Thumbnail and _L.SelectedTarget == TargetPlr then
                     if _L.AvatarImage.SetImage then
@@ -4724,7 +6516,7 @@ do
         _L.UpdateTargetInfo(_L.SelectedTarget)
     end
     _L.LastTrackedTarget = false
-    RunService.Heartbeat:Connect(function()
+    _L.RunService.Heartbeat:Connect(function()
         if _L.SelectedTarget ~= _L.LastTrackedTarget then
             _L.LastTrackedTarget = _L.SelectedTarget
             _L.UpdateTargetInfo(_L.SelectedTarget)
@@ -4747,7 +6539,7 @@ do
         Text = "Fling",
         Icon = "skull",
         Func = function()
-            _L.flingPlayer(_L.SelectedTarget, false)
+            flingPlayer(_L.SelectedTarget, true)
         end,
     }):AddButton({
         Text = "Troll",
