@@ -114,7 +114,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local character = player.Character or player.CharacterAdded:Wait()
 local root = character:WaitForChild("HumanoidRootPart")
-local invisT = {enabled = false, loc = CFrame.new(), old = false, fling = false}
+local invisT = {enabled = false, loc = CFrame.new(), old = false, fling = false, busy = false}
 local UIS = game:GetService("UserInputService")
 
 -- ESP -- Settings
@@ -432,770 +432,1524 @@ task.spawn(function()
 end)
 
 -- Predict
-local TOGGLE_MARKER = false
-local INCLUDE_LOCAL = true
-local AUTOTUNE = true
-local DEBUG = false
+--[[
+  LocalScript: 1:1 motion predict from shitaro-new.lua (lines ~25280-26765)
+  Paste into a LocalScript (or any chunk that runs on the client).
 
-local FIXED = { window = 0.18, accW = 0.5, turnW = 0.4 }
+  API:
+    getPredictedPosition(player, tau?) -> Vector3?, mode?
+]]
 
-local PING_FACTOR = 1
-local EXTRA_DELAY = 0.08     -- подбирай вручную в диапазоне 0.05–0.12
-local MAX_PREDICT = 0.6
-local PING_SMOOTH = 8
+local F = {}
+function F.uT(_, t, z, ...)
+	local c = table.pack(...)
+	table.move(c, 1, c.n, z + 1, t)
+end
+function F.UT(_, t)
+	return table.unpack(t, 1, t.n)
+end
 
-local ACC_TIME = 0.1
-local MAX_ACCEL = 250
-local MAX_TURN = 6
-local MIN_SPEED = 1
-local SIM_STEP = 1 / 30
-local JUMP_VEL = 20
-local BODY_RADIUS = 1.2
-local STEP_DOWN = 3
-local TELEPORT_DIST = 20
+local l = {}
+local motion = l
 
--- Маркер
-local SMOOTHING = 150        -- сглаживание позиции маркера (больше = резче)
-local DIR_SMOOTH = 60        -- сглаживание направления маркера (больше = резче)
-
--- Автоподбор
-local WINDOWS = { 0.12, 0.18, 0.25 }        -- окно истории позиций, сек
-local ACC_WEIGHTS = { 0, 0.5, 1 }           -- доверие к ускорению
-local TURN_WEIGHTS = { 0, 0.4, 0.8 }        -- доверие к повороту траектории
-local MAX_ERR = 10                          -- ошибка в статистике обрезается, чтобы выбросы не портили выбор
-local SAMPLE_INTERVAL = 0.05                -- как часто делаем пробное предсказание, сек
-local SCORE_RATE = 0.005                    -- скорость забывания старой статистики
-local MIN_SCORED = 300                      -- сколько замеров нужно до первого выбора
-local SELECT_INTERVAL = 1                   -- как часто пересматриваем выбор, сек
--- Обучение паттернам движения (профиль игрока + обучаемая поправка поверх базового предсказания)
-local LEARN = true                          -- false = отключить обучение
-local LEARN_MU = 0.08                       -- скорость обучения
-local LEARN_MIN = 150                       -- сколько замеров нужно модели, чтобы её можно было применять
-local LEARN_GAIN_MARGIN = 0.97              -- поправка применяется, только если снижает ошибку минимум на 3%
-local LEARN_SCORE_RATE = 0.01               -- скорость забывания статистики ошибок поправки
-local LEARN_MAX_W = 40                      -- ограничение весов
-local MAX_CORR_RATIO = 0.5                  -- поправка не больше 50% от пройденного за время предсказания пути
-local PATTERN_MOVE_SPEED = 3                -- выше этой скорости игрок считается идущим, studs/сек
-local REVERSE_ANGLE = 2.0                   -- поворот направления больше этого считаем разворотом (стрейф), рад
-local SWITCH_MARGIN = 0.95                  -- переключаемся, если новый вариант лучше минимум на 5%
--- =====================================================
-
-local HISTORY_MAX = math.max(table.unpack(WINDOWS)) + 0.05
-
-local states = {}  -- [Player] = { hist, queue, epoch, vel, acc, turn, offset, dir, predPos, predDir, nextSample }
-local markers = {} -- [Player] = Part
-
-local markerFolder = Instance.new("Folder")
-markerFolder.Name = "PredictMarkers"
-markerFolder.Parent = workspace
-
--- Варианты параметров для автоподбора
-local candidates = {}
-for wi, w in ipairs(WINDOWS) do
-	for _, a in ipairs(ACC_WEIGHTS) do
-		for _, tw in ipairs(TURN_WEIGHTS) do
-			table.insert(candidates, { wi = wi, window = w, accW = a, turnW = tw })
+do
+	local o = game:GetService("Players")
+	local V, p = game:GetService("RunService"), game:GetService("HttpService")
+	local i = game:GetService("CollectionService")
+	local k = o.LocalPlayer
+	local S = os.clock
+	local I = Vector3.new
+	local R = Vector3.zero
+	local Q = Vector3.yAxis
+	local Fo = math.sqrt
+	local so = math.atan2
+	local zo = math.sin
+	local Co = math.cos
+	local Lo = math.clamp
+	local vo = math.abs
+	local Do = math.max
+	local To = math.min
+	local no = 3.141592653589793
+	local xo = math.exp
+	local jo = math.log
+	local Ao, eo = Enum.HumanoidStateType, {}
+	eo[Ao.Jumping] = true
+	eo[Ao.Freefall] = true
+	local co = {}
+	co[Ao.Jumping.Value] = true
+	co[Ao.Freefall.Value] = true
+	local ro = {}
+	ro[Ao.Physics] = true
+	ro[Ao.PlatformStanding] = true
+	ro[Ao.Flying] = true
+	ro[Ao.Swimming] = true
+	ro[Ao.Ragdoll] = true
+	local Ko = 480
+	local Xo, yo = 0.008333333333333333, {}
+	local Po = 0
+	local _o = RaycastParams.new()
+	_o.FilterType = Enum.RaycastFilterType.Exclude
+	_o.RespectCanCollide = true
+	local uo, wo, mo
+	local Eo = {}
+	Eo.base = 0.09
+	Eo.learn = true
+	l.cfg = Eo
+	local bo = {}
+	F:uT(bo, 0, 0.13, 0.165, 0.2, 0.24, "turn", "ring")
+	local Uo = {}
+	F:uT(Uo, 0, "t", "cf", "pp", "vel", "ay", "md", "st")
+	local Wo = {}
+	F:uT(Wo, 0, { -1.8, 0.0725 }, { -0.9, 0.2443 }, { 0, 0.3664 }, { 0.9, 0.2443 }, { 1.8, 0.0725 })
+	local Bo = {}
+	F:uT(Bo, 0, { 0, 0, 0, 0.2 }, { 1, 0, 0, 0.1 }, { -1, 0, 0, 0.1 }, { 0, 1, 0, 0.1 }, { 0, -1, 0, 0.1 }, { 0, 0, 1, 0.1 }, { 0, 0, -1, 0.1 }, { 0.7, 0.7, 0, 0.05 }, { -0.7, 0.7, 0, 0.05 }, { 0.7, -0.7, 0, 0.05 }, { -0.7, -0.7, 0, 0.05 })
+	local Jo = {}
+	Jo.Head = true
+	Jo.UpperTorso = true
+	Jo.LowerTorso = true
+	Jo.Torso = true
+	local fo = {}
+	fo.LeftUpperArm = true
+	fo.LeftLowerArm = true
+	fo.LeftHand = true
+	fo.RightUpperArm = true
+	fo.RightLowerArm = true
+	fo.RightHand = true
+	fo.LeftUpperLeg = true
+	fo.LeftLowerLeg = true
+	fo.LeftFoot = true
+	fo.RightUpperLeg = true
+	fo.RightLowerLeg = true
+	fo.RightFoot = true
+	fo["Left Arm"] = true
+	fo["Right Arm"] = true
+	fo["Left Leg"] = true
+	fo["Right Leg"] = true
+	local Mo = {}
+	Mo.lo = -0.1
+	Mo.step = 0.01
+	Mo.n = 51
+	Mo.ll = {}
+	Mo.mean = Eo.base
+	Mo.sd = 0.05
+	Mo.jit = 0.03
+	Mo.shots = 0
+	Mo.acc = { 1, 2 }
+	for Go = 1, Mo.n, 1 do
+		Mo.ll[Go] = 0
+	end
+	l.cal = Mo
+	local Go, go = {}, {}
+	local function ao(Ho)
+		return I(Ho.X, 0, Ho.Z)
+	end
+	local function Ho(to)
+		local No = #to.t
+		if No <= Ko + 120 then
+			return
+		end
+		local Oo = No - Ko
+		for Ko, ho in Uo, nil, nil do
+			Ko = to[ho]
+			table.move(Ko, Oo + 1, No, 1)
+			for to = No - Oo + 1, No, 1 do
+				Ko[to] = nil
+			end
 		end
 	end
-end
+	local function Ko(to)
 
-local scores = {}        -- [i] = средняя ошибка варианта i, studs
-local scoredCount = 0
-local active = { window = FIXED.window, accW = FIXED.accW, turnW = FIXED.turnW }
-local activeIndex = nil
-local lastSelect = 0
-
--- Модель поправки: по признакам движения предсказывает, на сколько базовое предсказание
--- ошибается вдоль движения (wf) и вбок (ws). N_FEAT признаков, см. buildFeatures.
-local N_FEAT = 7
-
-local function newModel()
-	local m = { n = 0, wf = {}, ws = {} }
-	for i = 1, N_FEAT do
-		m.wf[i] = 0
-		m.ws[i] = 0
+		for No, No in to.links, nil, nil do
+			No:Disconnect()
+		end
+		table.clear(to.links)
 	end
-	return m
-end
-
-local globalModel = newModel() -- общая модель по всем игрокам (запасная, пока у игрока мало данных)
-
-local function getState(player)
-	local s = states[player]
-	if not s then
-		s = {
-			hist = {}, queue = {}, epoch = 0,
-			model = newModel(),
-			revCount = 0, stopCount = 0, meanRev = 1, wasMoving = false,
-		}
-		states[player] = s
+	local function to(Yo, No)
+		local ho = yo[Yo]
+		if ho then
+		else
+			ho = { t = {}, cf = {}, pp = {}, vel = {}, ay = {}, md = {}, st = {}, links = {}, evq = {}, res = {}, ws = {}, dl = {}, body = {}, lerr = {}, lw = {}, pick = 2, lag = 0.165, spd = 16, jump = 50, hop = 0, ev_at = 0, lag_at = 0, track_at = 0, body_at = 0, reach = 3, cy_at = 0 }
+			yo[Yo] = ho
+		end
+		Ko(ho)
+		for lo, lo in Uo, nil, nil do
+			table.clear(ho[lo])
+		end
+		Yo = { ho.evq, ho.res, ho.body }
+		for lo, lo in Yo, nil, nil do
+			table.clear(lo)
+		end
+		for Oo = 1, #bo, 1 do
+			ho.lerr[Oo], ho.lw[Oo] = 0, 0
+		end
+		ho.char, ho.hum, ho.root, ho.part, ho.air_at, ho.body_at, ho.clamped, ho.ev_at, ho.hop, ho.lag, ho.spd, ho.pick, ho.cy_at, ho.cy = No, nil, nil, nil, nil, 0, false, 0, 0, 0.165, 16, 2, 0, nil
+		Yo = No:FindFirstChildOfClass("Humanoid")
+		local Oo = Yo and Yo.RootPart
+		if not (Oo) then
+			return nil
+		end
+		ho.hum, ho.root = Yo, Oo
+		ho.part = No:FindFirstChild("UpperTorso") or No:FindFirstChild("Torso") or Oo
+		return ho
 	end
-	return s
-end
-
--- Пинг в секундах
-local function getPing()
-	local item = Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
-	return item and item:GetValue() / 1000 or 0
-end
-
-local function wrapAngle(a)
-	return (a + math.pi) % (2 * math.pi) - math.pi
-end
-
-local function headingOf(v)
-	return math.atan2(v.X, v.Z)
-end
-
--- Фильтр для лучей: все персонажи и папка маркеров (строим один раз за кадр)
-local function buildRayParams()
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ignore = { markerFolder }
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p.Character then
-			table.insert(ignore, p.Character)
+	local function Yo(No)
+		local Oo, ho = k.Character, uo
+		if ho ~= No.char or wo ~= Oo then
+			uo, wo = No.char, Oo
+			_o.FilterDescendantsInstances = { No.char, Oo }
+		end
+		ho = No.root.CollisionGroup
+		if mo ~= ho then
+			mo = ho
+			_o.CollisionGroup = ho
 		end
 	end
-	params.FilterDescendantsInstances = ignore
-	return params
-end
-
--- ============ ОЦЕНКА ДВИЖЕНИЯ ============
-
-local function resetMotion(s)
-	table.clear(s.hist)
-	table.clear(s.queue)
-	s.epoch += 1
-	s.vel, s.acc, s.turn = nil, nil, nil
-	s.stableHead, s.lastRev, s.wasMoving = nil, nil, false
-	s.predPos, s.predDir = nil, nil
-end
-
-local function pushSample(s, now, pos)
-	local h = s.hist
-	local last = h[#h]
-	if last and (pos - last.pos).Magnitude > TELEPORT_DIST then
-		resetMotion(s) -- телепорт или респавн
-	end
-	table.insert(h, { t = now, pos = pos })
-	while #h > 2 and now - h[1].t > HISTORY_MAX do
-		table.remove(h, 1)
-	end
-end
-
--- Делим окно истории пополам: скорость на первой и второй половине даёт и скорость, и ускорение.
--- Возвращает vel, acc, turn или nil, если данных мало.
-local function estimateMotion(h, window)
-	local n = #h
-	if n < 4 then return nil end
-
-	local last = h[n]
-	local startIdx = n
-	for i = 1, n do
-		if last.t - h[i].t <= window then
-			startIdx = i
-			break
+	local function uo(wo, mo)
+		local No, Oo = wo.t, wo.cf
+		local ho, lo, Zo, qo, oo, Vo, po, io, ko, So, Io, Ro, Qo, Fw, sw, zw, Cw, Lw = No[mo], Oo[mo].Position, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+		for vw = mo, 1, -1 do
+			wo = No[vw] - ho
+			if wo < -0.15 then
+				break
+			end
+			local Dw = Oo[vw].Position - lo
+			if wo >= -0.07 then
+				Zo += 1
+				qo += wo
+				oo += wo * wo
+				Vo += Dw.X
+				po += Dw.Z
+				io += wo * Dw.X
+				ko = ko + wo * Dw.Z
+			end
+			local Tw = wo * wo
+			So += 1
+			Io += wo
+			Ro += Tw
+			Qo += Tw * wo
+			Fw += Tw * Tw
+			sw += Dw.Y
+			zw += wo * Dw.Y
+			Cw, Lw = Cw + Tw * Dw.Y, vw
 		end
-	end
-	if n - startIdx + 1 < 4 then return nil end
-
-	local first = h[startIdx]
-	local span = last.t - first.t
-	if span < window * 0.6 then return nil end
-
-	local midT = first.t + span / 2
-	local mid = first
-	for i = startIdx + 1, n do
-		if h[i].t >= midT then
-			mid = h[i]
-			break
-		end
-	end
-
-	local d1, d2 = mid.t - first.t, last.t - mid.t
-	if d1 < 0.03 or d2 < 0.03 then return nil end
-
-	local v1 = (mid.pos - first.pos) / d1
-	local v2 = (last.pos - mid.pos) / d2
-	local dtc = (d1 + d2) / 2
-
-	local acc = (v2 - v1) / dtc
-	if acc.Magnitude > MAX_ACCEL then
-		acc = acc.Unit * MAX_ACCEL
-	end
-	local vel = v2 + acc * (d2 / 2) -- переносим скорость на текущий момент
-
-	local f1 = Vector3.new(v1.X, 0, v1.Z)
-	local f2 = Vector3.new(v2.X, 0, v2.Z)
-	local turn = 0
-	if f1.Magnitude > MIN_SPEED and f2.Magnitude > MIN_SPEED then
-		turn = math.clamp(wrapAngle(headingOf(f2) - headingOf(f1)) / dtc, -MAX_TURN, MAX_TURN)
-	end
-
-	return vel, acc, turn
-end
-
-local function updateMotion(s)
-	local vel, acc, turn = estimateMotion(s.hist, active.window)
-	if vel then
-		s.vel, s.acc, s.turn = vel, acc, turn
-	end
-end
-
--- ============ АВТОПОДБОР ПАРАМЕТРОВ ============
--- Каждые SAMPLE_INTERVAL делаем пробные предсказания всеми вариантами параметров (упрощённая
--- модель движения по земле, без лучей). Через T секунд сравниваем с тем, где персонаж оказался
--- на самом деле, и копим среднюю ошибку каждого варианта. Лучший становится активным.
--- Горизонт T равен текущему времени предсказания, поэтому выбор сам подстраивается под пинг.
-
-local function groundDisplacement(vel, acc, turn, accW, turnW, T, walkSpeed)
-	local flat = Vector3.new(vel.X, 0, vel.Z)
-	local flatAcc = Vector3.new(acc.X, 0, acc.Z) * accW
-	local tr = turn * turnW
-	local cap = math.max(walkSpeed, flat.Magnitude)
-	local disp = Vector3.zero
-	local elapsed = 0
-	while elapsed < T do
-		local dt = math.min(SIM_STEP, T - elapsed)
-		elapsed += dt
-		if elapsed <= ACC_TIME then
-			flat += flatAcc * dt
-		end
-		if tr ~= 0 and flat.Magnitude > MIN_SPEED then
-			local ang = tr * dt
-			local c, sn = math.cos(ang), math.sin(ang)
-			flat = Vector3.new(flat.X * c + flat.Z * sn, 0, -flat.X * sn + flat.Z * c)
-		end
-		if flat.Magnitude > cap then
-			flat = flat.Unit * cap
-		end
-		disp += flat * dt
-	end
-	return disp
-end
-
-local function isGroundedNormal(hum)
-	if hum.Sit or hum.FloorMaterial == Enum.Material.Air then
-		return false
-	end
-	local st = hum:GetState()
-	return st ~= Enum.HumanoidStateType.Climbing and st ~= Enum.HumanoidStateType.Swimming
-end
-
--- ============ ПАТТЕРНЫ ДВИЖЕНИЯ И ОБУЧЕНИЕ ============
--- Профиль игрока: средняя скорость, развороты (стрейф A-D), остановки.
--- Поверх базового предсказания работает обучаемая поправка (онлайн-регрессия) в системе
--- координат "вдоль движения / вбок". Она применяется, только если на уже виденных данных
--- снижает ошибку относительно базового предсказания, иначе не используется.
-
-local function updatePattern(s, now, dt)
-	local v = s.vel
-	if not v then return end
-	local flat = Vector3.new(v.X, 0, v.Z)
-	local sp = flat.Magnitude
-	if sp >= PATTERN_MOVE_SPEED then
-		s.wasMoving = true
-		s.avgSpeed = s.avgSpeed and (s.avgSpeed + (sp - s.avgSpeed) * (1 - math.exp(-0.5 * dt))) or sp
-		local h = headingOf(flat)
-		if not s.stableHead then
-			s.stableHead = h
-		elseif math.abs(wrapAngle(h - s.stableHead)) > REVERSE_ANGLE then
-			-- разворот: запоминаем интервал между разворотами (период стрейфа)
-			if s.lastRev then
-				local interval = now - s.lastRev
-				if interval < 3 then
-					s.meanRev += (math.clamp(interval, 0.1, 2) - s.meanRev) * 0.2
+		local wo, vw, Dw, Tw, nw = 0, 0, 0, 0, Zo * oo - qo * qo
+		if Zo >= 3 and nw > 1e-10 then
+			wo, vw = (Zo * io - qo * Vo) / nw, (Zo * ko - qo * po) / nw
+		else
+			if Lw then
+				if Lw < mo then
+					local Zo, qo = lo - Oo[Lw].Position, ho - No[Lw]
+					local oo, Vo = Zo.X / qo, Zo.Z / qo
+					wo, vw = oo, Vo
 				end
 			end
-			s.lastRev = now
-			s.revCount += 1
-			s.stableHead = h
+		end
+		nw = So * (Ro * Fw - Qo * Qo) - Io * (Io * Fw - Qo * Ro) + Ro * (Io * Qo - Ro * Ro)
+		if So >= 5 and vo(nw) > 1e-14 then
+			Dw, Tw = (So * (zw * Fw - Qo * Cw) - sw * (Io * Fw - Qo * Ro) + Ro * (Io * Cw - zw * Ro)) / nw, 2 * (So * (Ro * Cw - zw * Qo) - Io * (Io * Cw - zw * Ro) + sw * (Io * Qo - Ro * Ro)) / nw
 		else
-			s.stableHead += wrapAngle(h - s.stableHead) * (1 - math.exp(-6 * dt))
+			Dw = if Lw then if Lw < mo then (lo.Y - Oo[Lw].Position.Y) / (ho - No[Lw]) else Dw else Dw
 		end
-	elseif sp < MIN_SPEED and s.wasMoving then
-		s.wasMoving = false
-		s.stopCount += 1
+		return I(wo, Dw, vw), Tw
 	end
-end
-
-local function dotw(w, x)
-	local r = 0
-	for i = 1, N_FEAT do
-		r += w[i] * x[i]
+	local function wo(mo)
+		return mo.vel[#mo.vel] or R
 	end
-	return r
-end
-
--- Признаки в системе координат движения: скорость, ускорение вдоль и вбок, поворот,
--- фаза стрейфа (сколько прошло с последнего разворота относительно обычного периода)
-local function buildFeatures(s, walk, now)
-	local v = s.vel
-	if not v then return nil end
-	local flat = Vector3.new(v.X, 0, v.Z)
-	local sp = flat.Magnitude
-	if sp < MIN_SPEED then return nil end
-
-	local fwd = flat / sp
-	local side = Vector3.new(fwd.Z, 0, -fwd.X)
-	local a = s.acc or Vector3.zero
-	local sr = sp / math.max(walk, 1)
-	local phase = 0
-	if s.revCount >= 3 and s.lastRev then
-		phase = math.clamp((now - s.lastRev) / s.meanRev, 0, 2) - 1
-	end
-
-	local x = {
-		1,
-		sr,
-		a:Dot(fwd) / MAX_ACCEL,
-		a:Dot(side) / MAX_ACCEL,
-		(s.turn or 0) / MAX_TURN,
-		phase,
-		phase * sr,
-	}
-	return x, fwd, side
-end
-
--- Один шаг обучения: сравниваем базовое предсказание и предсказание с поправкой (до обновления
--- весов, то есть честная проверка на новых данных), затем подстраиваем веса.
-local function learnUpdate(m, L, actual)
-	local T = L.T
-	if T < 0.02 then return end
-	local x = L.x
-
-	local cf, cs = dotw(m.wf, x), dotw(m.ws, x)
-	local corrected = L.base + (L.fwd * cf + L.side * cs) * T
-	local eB = math.min((actual - L.base).Magnitude, MAX_ERR)
-	local eC = math.min((actual - corrected).Magnitude, MAX_ERR)
-
-	m.n += 1
-	local r = math.max(LEARN_SCORE_RATE, 1 / m.n)
-	local ob, oc = m.eBase or eB, m.eCorr or eC
-	m.eBase = ob + (eB - ob) * r
-	m.eCorr = oc + (eC - oc) * r
-
-	-- целевая поправка к скорости, studs/сек, в системе "вдоль / вбок"
-	local resid = actual - L.base
-	local ef = resid:Dot(L.fwd) / T - cf
-	local es = resid:Dot(L.side) / T - cs
-	local xx = 1e-3
-	for i = 1, N_FEAT do
-		xx += x[i] * x[i]
-	end
-	for i = 1, N_FEAT do
-		m.wf[i] = math.clamp(m.wf[i] + LEARN_MU * ef * x[i] / xx, -LEARN_MAX_W, LEARN_MAX_W)
-		m.ws[i] = math.clamp(m.ws[i] + LEARN_MU * es * x[i] / xx, -LEARN_MAX_W, LEARN_MAX_W)
-	end
-end
-
-local function modelUsable(m)
-	return m.n >= LEARN_MIN and m.eBase ~= nil and m.eCorr ~= nil and m.eCorr < m.eBase * LEARN_GAIN_MARGIN
-end
-
--- Поправка к предсказанной позиции (Vector3) или nil, если обученной модели, которой можно верить, нет
-local function learnedCorrection(s, hum, now, T)
-	if not LEARN or not s.vel or not isGroundedNormal(hum) then return nil end
-	local x, fwd, side = buildFeatures(s, hum.WalkSpeed, now)
-	if not x then return nil end
-
-	local best = nil
-	if modelUsable(s.model) then
-		best = s.model
-	end
-	if modelUsable(globalModel) and (not best or globalModel.eCorr < best.eCorr) then
-		best = globalModel
-	end
-	if not best then return nil end
-
-	local corr = (fwd * dotw(best.wf, x) + side * dotw(best.ws, x)) * T
-	local speed = Vector3.new(s.vel.X, 0, s.vel.Z).Magnitude
-	local lim = MAX_CORR_RATIO * speed * T
-	if corr.Magnitude > lim and corr.Magnitude > 0 then
-		corr = corr.Unit * lim
-	end
-	return corr
-end
-
-local function logShadow(s, hum, upper, now, T)
-	if s.nextSample and now < s.nextSample then return end
-	s.nextSample = now + SAMPLE_INTERVAL
-	if not isGroundedNormal(hum) then return end
-
-	local est = {}
-	for wi, w in ipairs(WINDOWS) do
-		local v, a, tr = estimateMotion(s.hist, w)
-		if not v then return end
-		est[wi] = { v = v, a = a, tr = tr }
-	end
-	local mid = est[math.ceil(#WINDOWS / 2)].v
-	if Vector3.new(mid.X, 0, mid.Z).Magnitude < MIN_SPEED then return end -- стоит: замер ничего не даст
-
-	local walk = hum.WalkSpeed
-	local preds = table.create(#candidates)
-	for i, c in ipairs(candidates) do
-		local e = est[c.wi]
-		preds[i] = groundDisplacement(e.v, e.a, e.tr, c.accW, c.turnW, T, walk)
-	end
-
-	-- данные для обучения поправки: признаки и базовое предсказание активной модели
-	local learn = nil
-	if LEARN and s.vel then
-		local x, fwd, side = buildFeatures(s, walk, now)
-		if x then
-			local base = groundDisplacement(s.vel, s.acc or Vector3.zero, s.turn or 0,
-				active.accW, active.turnW, T, walk)
-			learn = { x = x, fwd = fwd, side = side, base = base, T = T }
-		end
-	end
-
-	table.insert(s.queue, {
-		due = now + T,
-		start = upper.Position,
-		preds = preds,
-		learn = learn,
-		epoch = s.epoch,
-	})
-end
-
-local function scoreQueue(s, hum, upper, now)
-	local q = s.queue
-	while q[1] and now >= q[1].due do
-		local e = table.remove(q, 1)
-		-- не считаем замер, если был телепорт, прыжок, падение или лестница
-		if e.epoch == s.epoch and isGroundedNormal(hum) then
-			local p = upper.Position
-			local actual = Vector3.new(p.X - e.start.X, 0, p.Z - e.start.Z)
-			scoredCount += 1
-			local rate = math.max(SCORE_RATE, 1 / scoredCount)
-			for i, d in ipairs(e.preds) do
-				local err = math.min((actual - d).Magnitude, MAX_ERR)
-				local old = scores[i] or err
-				scores[i] = old + (err - old) * rate
+	local function mo(No)
+		local Oo = No.Character
+		if Oo then
+			if not (Oo.Parent) then
+				return nil
 			end
-			if e.learn then
-				learnUpdate(s.model, e.learn, actual)
-				learnUpdate(globalModel, e.learn, actual)
-			end
+		else
+			return nil
 		end
-	end
-end
-
-local function selectBest(now)
-	if not AUTOTUNE then return end
-	if now - lastSelect < SELECT_INTERVAL or scoredCount < MIN_SCORED then return end
-	lastSelect = now
-
-	local bestI, bestScore = nil, math.huge
-	for i = 1, #candidates do
-		local sc = scores[i]
-		if sc and sc < bestScore then
-			bestI, bestScore = i, sc
-		end
-	end
-	if not bestI then return end
-	if activeIndex and scores[activeIndex] and bestScore >= scores[activeIndex] * SWITCH_MARGIN then
-		return
-	end
-
-	activeIndex = bestI
-	local c = candidates[bestI]
-	active = { window = c.window, accW = c.accW, turnW = c.turnW }
-	if DEBUG then
-		print(string.format("[Predict] window=%.2f acc=%.1f turn=%.1f  ошибка=%.2f studs (замеров: %d)",
-			c.window, c.accW, c.turnW, bestScore, scoredCount))
-	end
-end
-
--- Для отладки: _G.GetPredictStats() -> активные параметры, средняя ошибка (studs), число замеров
-_G.GetPredictStats = function()
-	return active, activeIndex and scores[activeIndex] or nil, scoredCount
-end
-
--- ============ ПРЕДСКАЗАНИЕ ============
-
--- Возвращает предсказанную позицию торса и горизонтальную скорость в конце предсказания
-local function simulate(s, hum, upper, T, params)
-	local pos = upper.Position
-	local vel = s.vel or Vector3.zero
-	local flat = Vector3.new(vel.X, 0, vel.Z)
-	local vy = vel.Y
-	local acc = s.acc or Vector3.zero
-	local flatAcc = Vector3.new(acc.X, 0, acc.Z) * active.accW
-	local turn = (s.turn or 0) * active.turnW
-	local gravity = workspace.Gravity
-	local grounded = hum.FloorMaterial ~= Enum.Material.Air
-
-	-- Лестницы, вода, сиденья: просто линейно
-	local state = hum:GetState()
-	if hum.Sit or state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming then
-		return pos + vel * T, flat
-	end
-
-	-- Высота торса над полом: запоминаем, пока стоит на земле
-	if grounded then
-		local groundHit = workspace:Raycast(pos, Vector3.new(0, -20, 0), params)
-		if groundHit then
-			s.offset = pos.Y - groundHit.Position.Y
-		end
-	end
-	local offset = s.offset or (hum.HipHeight + 1)
-
-	-- Прыжок: стоит на земле, но вертикальная скорость большая
-	if grounded and vy > JUMP_VEL then
-		grounded = false
-	elseif grounded then
-		vy = 0
-	end
-
-	local speedCap = math.max(hum.WalkSpeed, flat.Magnitude)
-
-	local elapsed = 0
-	while elapsed < T do
-		local dt = math.min(SIM_STEP, T - elapsed)
-		elapsed += dt
-
-		-- Управление работает только на земле
-		if grounded then
-			if elapsed <= ACC_TIME then
-				flat += flatAcc * dt
-			end
-			if turn ~= 0 and flat.Magnitude > MIN_SPEED then
-				local ang = turn * dt
-				local c, sn = math.cos(ang), math.sin(ang)
-				flat = Vector3.new(flat.X * c + flat.Z * sn, 0, -flat.X * sn + flat.Z * c)
-			end
-			if flat.Magnitude > speedCap then
-				flat = flat.Unit * speedCap
-			end
-		end
-
-		-- Горизонталь с проверкой стен
-		local step = flat * dt
-		local dist = step.Magnitude
-		if dist > 1e-4 then
-			local dir = step / dist
-			local hit = workspace:Raycast(pos, dir * (dist + BODY_RADIUS), params)
-			if hit and math.abs(hit.Normal.Y) < 0.7 then
-				local allowed = math.max(0, hit.Distance - BODY_RADIUS)
-				pos += dir * math.min(dist, allowed)
-				local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
-				if n.Magnitude > 1e-3 then
-					n = n.Unit
-					local into = flat:Dot(n)
-					if into < 0 then
-						flat -= n * into -- скользим вдоль стены
+		local ho = yo[No]
+		if ho then
+			if ho.char == Oo then
+				if ho.hum then
+					if ho.hum.Parent then
+						if ho.root.Parent then
+							if ho.part.Parent == Oo then
+								return ho
+							end
+						end
 					end
 				end
-			else
-				pos += step
 			end
 		end
-
-		-- Вертикаль
-		if grounded then
-			local hit = workspace:Raycast(pos, Vector3.new(0, -(offset + STEP_DOWN), 0), params)
-			if hit then
-				pos = Vector3.new(pos.X, hit.Position.Y + offset, pos.Z)
-				vy = 0
-			else
-				grounded = false -- сошёл с края
-				vy = 0
+		return to(No, Oo)
+	end
+	l.hist = mo
+	Ao, _ = "PlayerRemoving", function(to)
+		local No = yo[to]
+		if No then
+			Ko(No)
+			yo[to] = nil
+		end
+	end
+	o[Ao]:Connect(_)
+	local Ao
+	local to = V.Heartbeat:Connect(function()
+		local No = S()
+		if No - Po < Xo then
+			return
+		end
+		Po = No
+		for Xo, Po in o:GetPlayers() do
+			if Po ~= k then
+				Xo = mo(Po)
+				if Xo and Xo.hum.Health > 0 then
+					local o, Po = Xo.root.CFrame, #Xo.t
+					if Po > 0 then
+						local Oo = (o.Position - Xo.cf[Po].Position).Magnitude
+						if Oo > 8 then
+							if Oo > 300 * (No - Xo.t[Po]) then
+								for Oo, Oo in Uo, nil, nil do
+									table.clear(Xo[Oo])
+								end
+								table.clear(Xo.evq)
+								Po = 0
+							end
+						end
+					end
+					Po += 1
+					Xo.t[Po] = No
+					Xo.cf[Po] = o
+					Xo.pp[Po] = Xo.part.Position
+					Xo.md[Po] = Xo.hum.MoveDirection
+					Xo.st[Po] = Xo.hum:GetState().Value
+					Xo.vel[Po], Xo.ay[Po] = uo(Xo, Po)
+					Ho(Xo)
+				end
 			end
-		else
-			vy -= gravity * dt
-			local dy = vy * dt
-			if vy <= 0 then
-				local hit = workspace:Raycast(pos, Vector3.new(0, -(-dy + offset + 0.1), 0), params)
-				if hit then
-					pos = Vector3.new(pos.X, hit.Position.Y + offset, pos.Z)
-					vy = 0
-					grounded = true
-				else
-					pos += Vector3.new(0, dy, 0)
+		end
+		for o = #go, 1, -1 do
+			local Xo = go[o]
+			local Po = Xo.root
+			if No < Xo.stop and Po.Parent then
+				local uo = Xo.ts
+				if No > (uo[#uo] or -1) then
+					uo[#uo + 1] = No
+					Xo.cs[#Xo.cs + 1] = Po.CFrame
 				end
 			else
-				local hit = workspace:Raycast(pos, Vector3.new(0, dy + 1.5, 0), params)
-				if hit then
-					vy = 0 -- упёрся головой в потолок
-				else
-					pos += Vector3.new(0, dy, 0)
+				table.remove(go, o)
+				pcall(Ao, Xo)
+			end
+		end
+		end)
+	l.stop = function()
+
+		if to then
+			to:Disconnect()
+			to = nil
+		end
+		for V, V in yo, nil, nil do
+			Ko(V)
+		end
+		table.clear(yo)
+		table.clear(Go)
+		table.clear(go)
+	end
+	local function o(V, Ko)
+		local Xo = V.t
+		V = #Xo
+		if V == 0 then
+			return nil
+		end
+		if Ko >= Xo[V] then
+			return V
+		end
+		if Ko <= Xo[1] then
+			return 1
+		end
+		local yo, Po = V, 1
+		while true do
+			local V, uo = yo - Po, 1
+			if not (V > uo) then
+				break
+			end
+			uo = (Po + yo) // 2
+			if Xo[uo] <= Ko then
+				Po = uo
+			else
+				yo = uo
+			end
+		end
+		return Po
+	end
+	local function V(Ko, Xo)
+		local yo, Po = Ko.t, Ko.pp
+		local uo = #yo
+		if uo == 0 then
+			return nil
+		end
+		if Xo >= yo[uo] then
+			return Po[uo]
+		end
+		if Xo <= yo[1] then
+			return Po[1]
+		end
+		uo = o(Ko, Xo)
+		local Uo, Ho, to = yo[uo], Po[uo], Po[uo + 1]
+		Ko = (Xo - Uo) / Do(yo[uo + 1] - Uo, 9.9999999999999995e-07)
+		return Ho:Lerp(to, Ko)
+	end
+	local function Ko(Xo, yo, Po)
+
+		Yo(Xo)
+		Xo = workspace:Raycast(I(yo.X, Po + 0.5, yo.Z), I(0, -120, 0), _o)
+		return Xo and Xo.Position.Y
+	end
+	local function Xo(yo)
+		local Po = S()
+		if Po - yo.cy_at > 0.03 then
+			yo.cy_at = Po
+			yo.cy = Ko(yo, yo.root.Position, yo.part.Position.Y)
+		end
+		return yo.cy
+	end
+	local function yo(Po, uo, Uo, Ho)
+
+		if Ho <= Uo + 0.3 then
+			return Ho
+		end
+		Yo(Po)
+		Po = workspace:Raycast(I(uo.X, Uo, uo.Z), I(0, Ho - Uo + 2, 0), _o)
+		if Po then
+			return To(Ho, Do(Uo, Po.Position.Y - 2))
+		end
+		return Ho
+	end
+	local function Po(uo)
+		local Ho, to, No = uo.t, uo.md, uo.vel
+		local Oo, ho = #Ho, {}
+		for lo = Oo, 1, -3 do
+			if Ho[Oo] - Ho[lo] > 1 then
+				break
+			end
+			local Ho = to[lo]
+			if Ho.X * Ho.X + Ho.Z * Ho.Z > 0.25 then
+				local Ho = No[lo]
+				ho[#ho + 1] = Fo(Ho.X * Ho.X + Ho.Z * Ho.Z)
+			end
+		end
+		if #ho < 6 then
+			uo.spd = uo.hum.WalkSpeed
+			return
+		end
+		table.sort(ho)
+		uo.spd = Do(ho[math.floor(#ho * 0.6) + 1] or ho[#ho], uo.hum.WalkSpeed)
+	end
+	local function uo(Uo)
+		local Ho, to, No = Uo.t, Uo.st, Uo.vel
+		local Oo = #Ho
+		for ho = Do(2, Oo - 300), Oo - 1, 1 do
+			local lo = Ho[ho]
+			if lo > Uo.ev_at then
+				local Zo, qo = co[to[ho - 1]], co[to[ho]]
+				if qo and not Zo then
+					if Ho[Oo] - lo < 0.4 then
+						break
+					end
+					local oo = 0
+					for Vo = ho, Oo, 1 do
+						if Ho[Vo] - lo > 0.4 then
+							break
+						end
+						oo = if No[Vo].Y > oo then No[Vo].Y else oo
+					end
+					if oo > 20 then
+						Uo.jump = Uo.jump * 0.6 + oo * 0.4
+					end
+					Uo.ev_at = lo
+				elseif Zo and not qo then
+					if Ho[Oo] - lo < 0.2 then
+						break
+					end
+					local No = false
+					for Zo = ho + 1, Oo, 1 do
+						if Ho[Zo] - lo > 0.2 then
+							break
+						end
+						if co[to[Zo]] then
+							No = true
+							break
+						end
+					end
+					Uo.hop = Uo.hop * 0.6 + (No and 0.4 or 0)
+					Uo.ev_at = lo
 				end
 			end
 		end
 	end
-
-	return pos, flat
-end
-
--- ============ МАРКЕРЫ ============
-
-local function createMarker(player)
-	local p = Instance.new("Part")
-	p.Name = "PredictMarker_" .. player.Name
-	p.Size = Vector3.new(2, 5, 1)
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Transparency = 0.6
-	p.Color = Color3.fromRGB(255, 80, 80)
-	p.Material = Enum.Material.Neon
-	p.Parent = markerFolder
-	return p
-end
-
-local function removeMarker(player)
-	local m = markers[player]
-	if m then
-		m:Destroy()
-		markers[player] = nil
-	end
-end
-
-local function removeAll(player)
-	removeMarker(player)
-	states[player] = nil
-end
-
--- Возвращает: предсказанную позицию (Vector3), направление (Vector3) и ожидаемую ошибку в studs
--- (средняя ошибка активных параметров на ходьбе по земле; nil, пока статистика не набралась).
--- nil, nil, nil, если персонажа нет или он мёртв.
-local function getPredictedPosition(player)
-	local s = states[player]
-	if not s or not s.predPos then
-		return nil, nil, nil
-	end
-	return s.predPos, s.predDir, activeIndex and scores[activeIndex] or nil
-end
-
--- Доступ из других LocalScript: _G.GetPredictedPosition(player)
-_G.GetPredictedPosition = getPredictedPosition
-
--- Профиль движения игрока: _G.GetMovementProfile(player)
--- avgSpeed: средняя скорость на ходу; reversals/reversalInterval: развороты и их период (стрейф),
--- interval = nil, пока данных мало; stops: остановки; samples: замеров обучения;
--- errBase/errCorr: ошибка базового предсказания и с поправкой (studs); correctionActive: применяется ли поправка
-_G.GetMovementProfile = function(player)
-	local s = states[player]
-	if not s then return nil end
-	local m = s.model
-	return {
-		avgSpeed = s.avgSpeed,
-		reversals = s.revCount,
-		reversalInterval = s.revCount >= 3 and s.meanRev or nil,
-		stops = s.stopCount,
-		samples = m.n,
-		errBase = m.eBase,
-		errCorr = m.eCorr,
-		correctionActive = LEARN and (modelUsable(m) or modelUsable(globalModel)),
-	}
-end
-
-local ping = nil
-local lastDebug = 0
-
-RunService.RenderStepped:Connect(function(dt)
-	local now = os.clock()
-
-	-- Пинг подхватывается автоматически, сглаживаем только скачки
-	local rawPing = getPing()
-	ping = ping and (ping + (rawPing - ping) * (1 - math.exp(-PING_SMOOTH * dt))) or rawPing
-	local T = math.clamp(ping * PING_FACTOR + EXTRA_DELAY, 0, MAX_PREDICT)
-
-	local alpha = 1 - math.exp(-SMOOTHING * dt)
-	local dirAlpha = 1 - math.exp(-DIR_SMOOTH * dt)
-	local params = buildRayParams()
-
-	selectBest(now)
-
-	if DEBUG and now - lastDebug > 5 then
-		lastDebug = now
-		print(string.format("[Predict] обучение: замеров=%d  ошибка базы=%.2f  с поправкой=%.2f studs",
-			globalModel.n, globalModel.eBase or 0, globalModel.eCorr or 0))
-	end
-
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player == Players.LocalPlayer and not INCLUDE_LOCAL then
-			removeMarker(player)
-			continue
-		end
-
-		local s = getState(player)
-		local char = player.Character
-		local upper = char and char:FindFirstChild("UpperTorso")
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-
-		if not (upper and hum) then
-			resetMotion(s)
-			removeMarker(player)
-			continue
-		end
-
-		pushSample(s, now, upper.Position)
-
-		if hum.Health <= 0 then
-			s.predPos, s.predDir = nil, nil
-			removeMarker(player)
-			continue
-		end
-
-		scoreQueue(s, hum, upper, now)
-		updateMotion(s)
-		updatePattern(s, now, dt)
-		logShadow(s, hum, upper, now, T)
-
-		local target, flatVel = simulate(s, hum, upper, T, params)
-
-		-- Обученная поправка по паттернам движения этого игрока (если она реально снижает ошибку)
-		local corr = learnedCorrection(s, hum, now, T)
-		if corr then
-			target += corr
-		end
-
-		-- Направление маркера: по скорости, а если стоит, то по взгляду торса
-		local dir
-		if flatVel.Magnitude > MIN_SPEED then
-			dir = flatVel.Unit
-		else
-			local look = upper.CFrame.LookVector
-			local flatLook = Vector3.new(look.X, 0, look.Z)
-			if flatLook.Magnitude > 0.01 then
-				dir = flatLook.Unit
+	local function Uo(Ho)
+		local to, No = Ho.t, Ho.st
+		Ho = #to
+		for Oo = Ho, 2, -1 do
+			if to[Ho] - to[Oo] > 0.4 then
+				return nil
+			end
+			if co[No[Oo]] then
+				if not (co[No[Oo - 1]]) then
+					return to[Oo]
+				end
 			end
 		end
-		if dir then
-			s.dir = s.dir and s.dir:Lerp(dir, dirAlpha).Unit or dir
-		end
-		local facing = s.dir or Vector3.new(0, 0, -1)
-
-		-- Результат доступен через getPredictedPosition (работает и при выключенном маркере)
-		s.predPos, s.predDir = target, facing
-
-		if not TOGGLE_MARKER then
-			removeMarker(player)
-			continue
-		end
-
-		local marker = markers[player]
-		if not marker then
-			marker = createMarker(player)
-			markers[player] = marker
-		end
-
-		local goal = CFrame.lookAt(target, target + facing)
-		if (marker.Position - target).Magnitude > 50 then
-			marker.CFrame = goal
-		else
-			marker.CFrame = marker.CFrame:Lerp(goal, alpha)
+		return nil
+	end
+	local function co(Ho)
+		local to = S()
+		if to - Ho.lag_at > 0.25 then
+			Ho.lag_at = to
+			Po(Ho)
+			uo(Ho)
 		end
 	end
-end)
+	local function Po(uo)
+		local to, No, Oo = uo.hum, uo.root, wo(uo)
+		local ho = to:GetState()
+		if Oo.Magnitude > 250 then
+			return "erratic"
+		end
+		if ro[ho] then
+			return "fly"
+		elseif to.PlatformStand then
+			return "fly"
+		end
+		local ro, lo = to.HipHeight + No.Size.Y / 2, Ko(uo, No.Position, No.Position.Y)
+		local Zo = (lo and No.Position.Y - lo - ro or 99) > 0.8 or vo(Oo.Y) > 6
+		if eo[ho] then
+			if not (uo.air_at) then
+				uo.air_at = S()
+			end
+		else
+			uo.air_at = nil
+		end
+		if eo[ho] then
+			if not (Zo) then
+				return "prejump"
+			end
+		end
+		if Zo then
+			if vo((uo.ay[#uo.ay] or -workspace.Gravity) + workspace.Gravity) < workspace.Gravity * 0.5 then
+				return "air"
+			elseif eo[ho] then
+				return "air"
+			end
+			return "fly"
+		end
+		lo, ro = ao(to.MoveDirection), ao(Oo)
+		Zo = ro.Magnitude
+		if Zo < 1 then
+			if lo.Magnitude < 0.1 then
+				return "idle"
+			end
+		end
+		if Zo > 6 then
+			if lo.Magnitude < 0.3 then
+				if Zo > to.WalkSpeed * 1.6 then
+					return "fly"
+				end
+			elseif lo.Unit:Dot(ro.Unit) < 0.2 then
+				if Zo > to.WalkSpeed * 1.6 then
+					return "fly"
+				end
+			end
+		end
+		return "ground"
+	end
+	l.mode = function(eo)
+		local ro = mo(eo)
+		return ro and #ro.t > 10 and Po(ro) or nil
+	end
+	local function eo(ro, uo, Ho, to)
+		local No, Oo = ro.t, ro.md
+		local ho = #No
+		local lo = No[ho]
+		local Zo = lo - to
+		local qo, oo, Vo = To(lo, Zo + uo), o(ro, Zo) or ho, R
+		while oo < ho and No[oo] < qo do
+			lo, to = Do(No[oo], Zo), To(No[oo + 1], qo)
+			if to > lo then
+				local No = ao(Oo[oo])
+				local Oo = No.Magnitude
+				Vo = if Oo > 0 then Vo + No.Unit * Ho * To(1, Oo) * (to - lo) else Vo
+			end
+			oo = oo + 1
+		end
+		to, lo = uo - (qo - Zo), ao(ro.hum.MoveDirection)
+		return if to > 0 then if lo.Magnitude > 0 then Vo + lo.Unit * Ho * To(1, lo.Magnitude) * to else Vo else Vo
+	end
+	local function ro(uo, Ho, to)
+		local No, Oo = uo.t, uo.vel
+		local ho, lo = #No
+		local Zo, qo, oo, Vo, po, io = 0, 0, 0, 0, 0, 0
+		for ko = o(uo, No[ho] - 0.22) or ho, ho, 1 do
+			local So = Oo[ko]
+			if So.X * So.X + So.Z * So.Z > 16 then
+				local Io = so(So.Z, So.X)
+				if lo then
+					local So = Io - lo
+					Zo = if So > no then Zo - 2 * no else if So < -no then Zo + 2 * no else Zo
+				end
+				local So, Ro = No[ko] - No[ho], Io + Zo
+				lo, qo, oo, Vo, po, io = Io, qo + So, oo + Ro, Vo + So * So, po + So * Ro, io + 1
+			end
+		end
+		Oo = 0
+		if io >= 6 then
+			No = io * Vo - qo * qo
+			Oo = if vo(No) > 1.0000000000000001e-09 then Lo((io * po - qo * oo) / No, -12, 12) else Oo
+		end
+		local No, lo, Zo, qo = Fo(Ho.X * Ho.X + Ho.Z * Ho.Z), so(Ho.Z, Ho.X) + Oo * 0.035
+		if vo(Oo) < 0.05 then
+			Zo, qo = Ho.X * to, Ho.Z * to
+		else
+			Zo, qo = No / Oo * (zo(lo + Oo * to) - zo(lo)), - (No / Oo) * (Co(lo + Oo * to) - Co(lo))
+		end
+		lo = Lo(uo.ay[ho] or 0, -250, 250)
+		return I(Zo, Ho.Y * to + 0.5 * lo * to * to, qo)
+	end
+	local function uo(Ho, to)
+		local No, Oo = Ho.t, Ho.cf
+		local ho = #No
+		local lo = o(Ho, No[ho] - 0.3) or 1
+		if ho - lo < 12 then
+			return nil
+		end
+		local Zo, qo, oo, Vo, po, io, ko, So, Io, Ro = Oo[ho].Position, 0, 0, 0, 0, 0, 0, 0, 0, 0
+		for Qo = lo, ho, 1 do
+			Ho = Oo[Qo].Position
+			local Fw, sw = Ho.X - Zo.X, Ho.Z - Zo.Z
+			Qo = Fw * Fw + sw * sw
+			qo, oo, Vo, po, io, ko, So, Io, Ro = qo + 1, oo + Fw, Vo + sw, po + Fw * Fw, io + sw * sw, ko + Fw * sw, So + Fw * Qo, Io + sw * Qo, Ro + Qo
+		end
+		Ho = po * (io * qo - Vo * Vo) - ko * (ko * qo - Vo * oo) + oo * (ko * Vo - io * oo)
+		if vo(Ho) < 1.0000000000000001e-09 then
+			return nil
+		end
+		local Qo, Fw, sw = (So * (io * qo - Vo * Vo) - ko * (Io * qo - Vo * Ro) + oo * (Io * Vo - io * Ro)) / Ho, (po * (Io * qo - Vo * Ro) - So * (ko * qo - Vo * oo) + oo * (ko * Ro - Io * oo)) / Ho, (po * (io * Ro - Io * Vo) - ko * (ko * Ro - Io * oo) + So * (ko * Vo - io * oo)) / Ho
+		local qo, oo = Qo / 2, Fw / 2
+		Ho = sw + qo * qo + oo * oo
+		if Ho <= 0 then
+			return nil
+		end
+		sw = Fo(Ho)
+		if sw < 1.5 then
+			return nil
+		elseif sw > 40 then
+			return nil
+		end
+		Qo, Ho = 0
+		local Vo, po, io, ko, So, Io = 0, 0, 0, 0, 0, 0
+		for Ro = lo, ho, 1 do
+			Fw = Oo[Ro].Position
+			local lo, zw = Fw.X - Zo.X - qo, Fw.Z - Zo.Z - oo
+			local qo = Fo(lo * lo + zw * zw) - sw
+			Qo += qo * qo
+			qo = so(zw, lo)
+			if Ho then
+				lo = qo - Ho
+				Vo = if lo > no then Vo - 2 * no else if lo < -no then Vo + 2 * no else Vo
+			end
+			lo, zw = No[Ro] - No[ho], qo + Vo
+			po += 1
+			Ho, io, ko, So, Io = qo, io + lo, ko + zw, So + lo * lo, Io + lo * zw
+		end
+		if Qo / po > 0.25 then
+			return nil
+		end
+		ho = po * So - io * io
+		if vo(ho) < 1.0000000000000001e-09 then
+			return nil
+		end
+		Zo = (po * Io - io * ko) / ho
+		if vo(Zo) < 2 then
+			return nil
+		elseif vo(Zo) > 30 then
+			return nil
+		end
+		Ho = (ko - Zo * io) / po
+		Oo = Ho + Zo * to
+		return I(sw * (Co(Oo) - Co(Ho)), 0, sw * (zo(Oo) - zo(Ho)))
+	end
+	local function so(zo, Co, no)
+		local to = no.Magnitude
+		if to < 0.05 then
+			return no
+		end
+		Yo(zo)
+		zo = no.Unit
+		local Yo = workspace:Raycast(Co, no + zo * 1.2, _o)
+		if not (Yo) then
+			return no
+		end
+		local No = ao(Yo.Normal)
+		if No.Magnitude < 0.3 then
+			return no
+		end
+		No = No.Unit
+		local Oo = zo * Lo((Yo.Position - Co).Magnitude - 1.2, 0, to)
+		Yo = no - Oo
+		Yo -= No * Yo:Dot(No)
+		if Yo.Magnitude < 0.05 then
+			return Oo
+		end
+		to = Co + Oo
+		no = workspace:Raycast(to, Yo + Yo.Unit * 1.2, _o)
+		return Oo + (if no then Yo.Unit * Do(0, (no.Position - to).Magnitude - 1.2) else Yo)
+	end
+	local zo = {}
+	local Co = -1
+	local function no()
+		local _o, Ho = getfenv(), S()
+		if Ho - Co < 0.2 then
+			return zo
+		end
+		Co = Ho
+		table.clear(zo)
+		_o = "ServerCoinPart"
+		for Co, Ho in i:GetTagged(_o) do
+			Co = "BasePart"
+			if Ho:IsA(Co) then
+				if Ho.Parent then
+					if Ho:GetAttribute("Collected") ~= true then
+						zo[#zo + 1] = Ho.Position
+					end
+				end
+			end
+		end
+		return zo
+	end
+	local function i(zo, Co, _o)
+		local Ho = Fo(Co.X * Co.X + Co.Z * Co.Z)
+		if Ho < 4 then
+			return _o
+		end
+		local to = no()
+		if #to == 0 then
+			return _o
+		end
+		local no, Yo, No, Oo, ho, lo, Zo = Co.X / Ho, Co.Z / Ho, Fo(_o.X * _o.X + _o.Z * _o.Z) + 0.5, zo.root.Position
+		for qo, oo in to, nil, nil do
+			Ho, Co = oo.X - Oo.X, oo.Z - Oo.Z
+			qo = Ho * no + Co * Yo
+			if qo > 0.05 then
+				if qo < No then
+					if vo(oo.Y - Oo.Y) < 12 then
+						if vo(Ho * Yo - Co * no) < 1.5 then
+							if ho then
+								if qo < ho then
+									ho, lo, Zo = qo, Ho, Co
+								end
+							else
+								ho, lo, Zo = qo, Ho, Co
+							end
+						end
+					end
+				end
+			end
+		end
+		if not (ho) then
+			return _o
+		end
+		zo.docked = true
+		return I(lo, _o.Y, Zo)
+	end
+	local function zo(Co, no, _o, Ho)
+		local to, Yo = getfenv(), bo[Ho or Co.pick]
+		local No, Oo, ho, lo = type(Yo) == "number" and Yo or Co.lag, Co.hum, Co.root, Co.part
+		local Zo, qo = lo.Position, wo(Co)
+		Co.clamped, Co.docked = false, false
+		if _o == "idle" then
+			return Zo
+		elseif _o == "erratic" then
+			return Zo
+		elseif #Co.t < 10 then
+			return Zo
+		end
+		if _o == "fly" then
+			Ho = Lo(Co.ay[#Co.ay] or 0, -250, 250)
+			return Zo + i(Co, qo, I(qo.X * no, qo.Y * no + 0.5 * Ho * no * no, qo.Z * no))
+		end
+		local i, oo = ao(Oo.MoveDirection), if Yo == "ring" then uo(Co, no) else nil
+		if if oo then not oo else Yo == "turn" or Yo == "ring" or _o == "air" and i.Magnitude < 0.3 then
+			oo = ro(Co, qo, no)
+			oo = I(oo.X, 0, oo.Z)
+		end
+		oo = oo or eo(Co, no, Co.spd, No)
+		i, Yo, Ho = Zo + so(Co, ho.Position, oo), lo.Position.Y - ho.Position.Y + Oo.HipHeight + ho.Size.Y / 2, workspace.Gravity
+		if _o == "air" then
+			to, lo = Zo.Y + qo.Y * no - 0.5 * Ho * no * no, Ko(Co, i, Zo.Y)
+			if lo then
+				if to < lo + Yo then
+					Oo = lo + Yo
+					local so, eo, ro = (qo.Y + Fo(qo.Y * qo.Y + 2 * Ho * Do(0, Zo.Y - Oo))) / Ho, S(), Uo(Co)
+					ro = ro and ro + No
+					ro = if ro and ro > eo + so - 0.05 then ro else Co.hop > 0.5 and eo + so + 0.02 or nil
+					if ro then
+						if eo + no > ro then
+							so = eo + no - ro
+							to = Do(Oo, Oo + Co.jump * so - 0.5 * Ho * so * so)
+						else
+							to = Oo
+						end
+					else
+						to = Oo
+					end
+					Co.clamped = true
+				end
+			end
+			i = I(i.X, yo(Co, i, Zo.Y, to), i.Z)
+		else
+			if _o == "prejump" then
+				ho = S() + no - ((Co.air_at or S()) + No)
+				if ho > 0 then
+					local so = Ko(Co, i, Zo.Y) or Zo.Y - Yo
+					local no = so + Yo + Co.jump * ho - 0.5 * Ho * ho * ho
+					i = I(i.X, yo(Co, i, Zo.Y, Do(no, so + Yo)), i.Z)
+				end
+			else
+				if _o == "ground" then
+					local so, no = i.X - Zo.X, i.Z - Zo.Z
+					if so * so + no * no > 0.36 then
+						local so = Xo(Co)
+						local no = so and Ko(Co, i, Zo.Y)
+						if no then
+							local Co = no - so
+							i = if Co > -3.2 then if Co < 3.2 then I(i.X, Zo.Y + Co, i.Z) else i else i
+						end
+					end
+				end
+			end
+		end
+		return i
+	end
+	local function i()
+		return Lo(k:GetNetworkPing() + Eo.base, 0.08, 0.4)
+	end
+	local function so()
+		return Lo(k:GetNetworkPing() + Mo.mean, 0.04, 0.6), Lo(Fo(Mo.sd * Mo.sd + Mo.jit * Mo.jit), 0.02, 0.15)
+	end
+	l.tau = so
+	local function Co(no)
+		local ro = ao(no)
+		ro = ro.Magnitude > 1 and ro.Unit or I(1, 0, 0)
+		no = Vector3.yAxis
+		return ro, ro:Cross(no)
+	end
+	local function no(eo, ro)
+		if ro == "fly" then
+			local Ko = wo(eo)
+			if Ko.X * Ko.X + Ko.Z * Ko.Z < 4 then
+				return "flys"
+			end
+			return eo.docked and "flyc" or "flym"
+		end
+		if ro ~= "ground" then
+			if ro ~= "air" then
+				return ro
+			end
+		end
+		local Ko, Xo = eo.t, eo.md
+		local yo = #Ko
+		local _o, uo = Xo[yo], 1
+		for Uo = yo - 1, 1, -1 do
+			local Ho = Ko[yo] - Ko[Uo]
+			if Ho > 0.6 then
+				break
+			end
+			if (Xo[Uo] - _o).Magnitude > 0.35 then
+				uo = Ho
+				break
+			end
+		end
+		yo = ro .. (uo > eo.lag + 0.2 and "s" or "t")
+		return if eo.clamped then yo .. "l" else yo
+	end
+	local function eo(ro, Ko, Xo, yo, _o)
+		local uo = xo((ro[1] - Ko) / 0.75)
+		return (if ro[6] ~= Xo then uo * (ro[5] == yo and 0.35 or 0.06) else uo) * xo(-vo(ro[7] - _o) / 25)
+	end
+	local function ro(Ko)
+		local yo, _o, uo, Uo, Ho = S(), Ko.part.Position, Ko.t[#Ko.t], Ko.evq, 1
+		while Ho <= #Uo do
+			local to = Uo[Ho]
+			if yo >= to.t then
+				if yo - to.t < 0.05 then
+					local Yo = uo and to.t <= uo and V(Ko, to.t) or _o
+					local V, No, Oo, ho, lo = Yo - to.p, Ko.res, #Ko.res + 1, {}, "f"
+					local Zo, qo = V:Dot(to[lo]), "c"
+					F:uT(ho, 0, yo, Zo, V:Dot(to[qo]), V.Y, to.mode, to.key, to.sh)
+					No[Oo] = ho
+					Zo = to.alt
+					if Zo then
+						ho, lo, qo, No = Ko.lerr, Ko.lw, math.huge
+						for to = 1, #bo, 1 do
+							Oo = ao(Yo - Zo[to])
+							ho[to] = ho[to] * 0.93 + Oo:Dot(Oo)
+							lo[to] = lo[to] * 0.93 + 1
+							V = ho[to] / lo[to]
+							if V < qo then
+								qo, No = V, to
+							end
+						end
+						local V = Ko.pick
+						if No then
+							if lo[No] > 6 then
+								if qo < 0.85 * ho[V] / lo[V] then
+									Ko.pick = No
+									if type(bo[No]) == "number" then
+										Ko.lag = bo[No]
+									end
+								end
+							end
+						end
+					end
+				end
+				table.remove(Uo, Ho)
+			else
+				Ho += 1
+			end
+		end
+		while #Ko.res > 0 and yo - Ko.res[1][1] > 3 do
+			table.remove(Ko.res, 1)
+		end
+		if yo - Ko.track_at > 0.03333333333333333 then
+			Ko.track_at = yo
+			local V, Xo, Ho = Po(Ko), so(), wo(Ko)
+			uo, _o = Co(Ho)
+			local to, Yo, No
+			if V == "ground" or V == "air" or V == "prejump" then
+				No = {}
+				for Oo = 1, #bo, 1 do
+					No[Oo] = zo(Ko, Xo, V, Oo)
+					if Oo == Ko.pick then
+						Yo, to = No[Oo], (no(Ko, V))
+					end
+				end
+			end
+			if Yo then
+			else
+				Yo = zo(Ko, Xo, V)
+				to = (no(Ko, V))
+			end
+			local Ko, bo = #Uo + 1, { t = yo + Xo, p = Yo, alt = No, f = uo, c = _o, mode = V, key = to }
+			bo.sh, Uo[Ko] = ao(Ho).Magnitude, bo
+		end
+	end
+	local function V(Ko, Xo, yo, _o)
+		local uo, bo, Uo = getfenv(), S(), Ko.ws
+		table.clear(Uo)
+		local Ho, to, Yo, No = 0, 0, 0, 0
+		for Oo, ho in Ko.res, nil, nil do
+			uo = eo(ho, bo, Xo, yo, _o)
+			Uo[Oo] = uo
+			Ho += uo
+			to += uo * ho[2]
+			Yo += uo * ho[3]
+			No = No + uo * ho[4]
+		end
+		if Ho < 3 then
+			return nil
+		end
+		to /= Ho
+		Yo /= Ho
+		No /= Ho
+		local yo, Oo, ho, lo, Zo, qo = 0, 0, 0, 0, 0, 0
+		for oo, Vo in Ko.res, nil, nil do
+			_o, uo, bo, Xo = Uo[oo], Vo[2] - to, Vo[3] - Yo, Vo[4] - No
+			yo, Oo, ho, lo, Zo, qo = yo + _o * uo * uo, Oo + _o * uo * bo, ho + _o * uo * Xo, lo + _o * bo * bo, Zo + _o * bo * Xo, qo + _o * Xo * Xo
+		end
+		Xo, _o, bo = 1, 0.3, 0.3
+		for oo = 1, 16, 1 do
+			Ko, Uo, oo = yo * Xo + Oo * _o + ho * bo, Oo * Xo + lo * _o + Zo * bo, ho * Xo + Zo * _o + qo * bo
+			uo = Fo(Ko * Ko + Uo * Uo + oo * oo)
+			if uo < 1.0000000000000001e-09 then
+				break
+			end
+			Xo, _o, bo = Ko / uo, Uo / uo, oo / uo
+		end
+		return I(to, Yo, No), I(Xo, _o, bo), Ho
+	end
+	local function I(Ko)
+		local yo, _o = S(), Ko.body
+		if #_o > 0 then
+			if yo - Ko.body_at < 0.5 then
+				return _o, Ko.reach
+			end
+		end
+		table.clear(_o)
+		local uo, bo, Uo, Ho = Ko.part.Position, Ko.root.CFrame, Ko.char, 0
+		for to, Yo in Uo:GetDescendants() do
+			to = "BasePart"
+			if Yo:IsA(to) then
+				if Yo.CanQuery then
+					if Yo ~= Ko.root then
+						local to = Yo.Name
+						local No = Yo.Parent == Uo and (Jo[to] and 1 or fo[to] and 2) or 3
+						if No < 3 or Yo.Transparency < 1 then
+							to = Yo.CFrame
+							local Uo, Jo = to.Position - uo, Yo.Size / 2
+							local uo = Jo.Magnitude
+							_o[#_o + 1] = { to - to.Position, Uo, Jo, uo, bo:ToObjectSpace(to), Yo, No }
+							Ho = Do(Ho, Uo.Magnitude + uo)
+						end
+					end
+				end
+			end
+		end
+		table.sort(_o, function(Xo, uo)
+			return Xo[7] < uo[7]
+			end)
+		Ko.body_at, Ko.reach = yo, Ho
+		return _o, Ho
+	end
+	local Ko
+	local function Xo(yo, _o, uo, bo, Uo, Jo, fo)
+		local Ho, to = getfenv(), Jo - uo
+		uo = to:Dot(bo)
+		if uo < -_o then
+			return 0
+		elseif (to - bo * uo).Magnitude > _o then
+			return 0
+		end
+		_o, Jo = math.huge, 0
+		for Yo, No in yo, nil, nil do
+			uo = to + No[2]
+			local yo, to = uo:Dot(bo), No[4]
+			if yo > -to then
+				if yo - to < _o then
+					if (uo - bo * yo).Magnitude <= to then
+						local yo, bo, to = No[1]:PointToObjectSpace(-uo), Uo[Yo], No[3]
+						Ho = Ko(yo.X, yo.Y, yo.Z, bo.X, bo.Y, bo.Z, to.X, to.Y, to.Z)
+						if Ho then
+							if Ho < _o then
+								yo = No[7]
+								_o, Jo = Ho, yo
+							end
+						end
+					end
+				end
+			end
+		end
+		if Jo == 0 then
+			return 0
+		end
+		if Jo == 3 then
+			return fo
+		end
+		return 1
+	end
+	local function yo()
+		local _o, uo = getfenv(), {}
+		local bo = -math.huge
+		for Uo = 1, Mo.n, 1 do
+			_o = (Mo.lo + (Uo - 1) * Mo.step - Eo.base) / 0.05
+			local Jo = Mo.ll[Uo] - 0.5 * _o * _o
+			uo[Uo] = Jo
+			bo = if Jo > bo then Jo else bo
+		end
+		local Uo, Jo = 0, 0
+		for fo = 1, Mo.n, 1 do
+			_o = xo(uo[fo] - bo)
+			uo[fo] = _o
+			Uo, Jo = Uo + _o, Jo + _o * (Mo.lo + (fo - 1) * Mo.step)
+		end
+		Jo /= Uo
+		_o = 0
+		for bo = 1, Mo.n, 1 do
+			local fo = Mo.lo + (bo - 1) * Mo.step - Jo
+			_o += uo[bo] * fo * fo
+		end
+		Mo.mean, Mo.sd = Jo, Fo(_o / Uo)
+	end
+	local function _o()
 
-Players.PlayerRemoving:Connect(removeAll)
+		if type(writefile) ~= "function" then
+			return
+		end
+		pcall(function()
 
+			writefile("shitaro_aim.json", p:JSONEncode({ v = 1, ll = Mo.ll, jit = Mo.jit, shots = Mo.shots, acc = Mo.acc }))
+			end)
+	end
+	local function uo()
+
+		if type(isfile) ~= "function" then
+			return
+		elseif type(readfile) ~= "function" then
+			return
+		end
+		local Uo, Jo = pcall(function()
+
+			if not (isfile("shitaro_aim.json")) then
+				return nil
+			end
+			local Ho = table.pack(readfile("shitaro_aim.json"))
+			return p:JSONDecode(F:UT(Ho))
+			end)
+		if Uo then
+			if type(Jo) ~= "table" then
+				return
+			elseif Jo.v ~= 1 then
+				return
+			elseif type(Jo.ll) ~= "table" then
+				return
+			elseif #Jo.ll ~= Mo.n then
+				return
+			end
+		else
+			return
+		end
+		for p = 1, Mo.n, 1 do
+			Uo = tonumber(Jo.ll[p])
+			Mo.ll[p] = Uo and Uo == Uo and Uo * 0.5 or 0
+		end
+		Uo = tonumber(Jo.jit)
+		if Uo then
+			if Uo == Uo then
+				Mo.jit = Lo(Uo, 0.01, 0.12)
+			end
+		end
+		Mo.shots = tonumber(Jo.shots) or 0
+		Uo = type(Jo.acc) == "table" and Jo.acc or nil
+		local p, Jo = Uo and tonumber(Uo[1]), Uo and tonumber(Uo[2])
+		if p then
+			if Jo then
+				if p >= 0 then
+					if Jo > 0 then
+						if p <= Jo then
+							Mo.acc = { p, Jo }
+						end
+					end
+				end
+			end
+		end
+		yo()
+	end
+	local function p(bo, Uo, Jo)
+		local fo = bo:PointToObjectSpace(Jo)
+		local bo, Jo, Ho = Do(vo(fo.X) - Uo.X, 0), Do(vo(fo.Y) - Uo.Y, 0), Do(vo(fo.Z) - Uo.Z, 0)
+		return Fo(bo * bo + Jo * Jo + Ho * Ho)
+	end
+	Ko = function(bo, Uo, Jo, fo, Ho, to, Yo, No, Oo)
+		local ho, lo = 0, 1000000000
+		if vo(fo) < 1.0000000000000001e-09 then
+			if bo < -Yo then
+				return nil
+			elseif bo > Yo then
+				return nil
+			end
+		else
+			local Zo, qo = (-Yo - bo) / fo, (Yo - bo) / fo
+			if Zo > qo then
+				Zo, qo = qo, Zo
+			end
+			ho, lo = if Zo > ho then Zo else ho, if qo < lo then qo else lo
+		end
+		if vo(Ho) < 1.0000000000000001e-09 then
+			if Uo < -No then
+				return nil
+			elseif Uo > No then
+				return nil
+			end
+		else
+			Yo, bo = (-No - Uo) / Ho, (No - Uo) / Ho
+			if Yo > bo then
+				Yo, bo = bo, Yo
+			end
+			ho, lo = if Yo > ho then Yo else ho, if bo < lo then bo else lo
+		end
+		if vo(to) < 1.0000000000000001e-09 then
+			if Jo < -Oo then
+				return nil
+			elseif Jo > Oo then
+				return nil
+			end
+		else
+			Uo, No = (-Oo - Jo) / to, (Oo - Jo) / to
+			if Uo > No then
+				Uo, No = No, Uo
+			end
+			ho, lo = if Uo > ho then Uo else ho, if No < lo then No else lo
+		end
+		if ho > lo then
+			return nil
+		end
+		return ho
+	end
+	local function vo(bo, Uo)
+		local Jo, fo = bo.ts, bo.cs
+		bo = #Jo
+		if bo == 0 then
+			return nil
+		elseif Uo < Jo[1] - 0.02 then
+			return nil
+		elseif Uo > Jo[bo] + 0.02 then
+			return nil
+		end
+		if Uo <= Jo[1] then
+			return fo[1]
+		end
+		if Uo >= Jo[bo] then
+			return fo[bo]
+		end
+		local Ho, to = bo, 1
+		while true do
+			local Yo, No = Ho - to, 1
+			if not (Yo > No) then
+				break
+			end
+			bo = (to + Ho) // 2
+			if Jo[bo] <= Uo then
+				to = bo
+			else
+				Ho = bo
+			end
+		end
+		local bo, Yo, No = fo[to], fo[Ho], (Uo - Jo[to]) / Do(Jo[Ho] - Jo[to], 9.9999999999999995e-07)
+		return bo:Lerp(Yo, No)
+	end
+	Ao = function(Ao)
+		local Uo, Jo = Ao.ts, Ao.cs
+		local fo = #Uo
+		if fo < 6 then
+			return
+		end
+		for Ho = 2, fo, 1 do
+			if (Jo[Ho].Position - Jo[Ho - 1].Position).Magnitude > 10 then
+				return
+			end
+		end
+		Uo, Jo = Ao.s, Ao.e
+		fo = Jo - Uo
+		local Ho = fo.Magnitude
+		if Ho < 0.05 then
+			return
+		end
+		local to, Yo, No, Oo, ho, lo, Zo, qo = fo / Ho, Ao.tpl, Ao.hit, Ao.kind, {}, {}, 0, 0
+		for oo = 1, Mo.n, 1 do
+			fo = vo(Ao, Ao.t + Ao.ping + Mo.lo + (oo - 1) * Mo.step)
+			if fo then
+				local vo
+				if Oo == 1 then
+					local Vo, po = math.huge, 0.8
+					if No then
+						local io = Yo[No]
+						Vo, po = p(fo * io[1], io[2], Jo), if io[4] == 1 then 0.45 else po
+					else
+						for io, io in Yo, nil, nil do
+							Vo = To(Vo, p(fo * io[1], io[2], Jo))
+						end
+					end
+					vo = jo(0.03 + xo(-Vo * Vo / (2 * po * po)))
+				else
+					local p
+					for To, Vo in Yo, nil, nil do
+						To = fo * Vo[1]
+						local po, io, ko = To:PointToObjectSpace(Uo), To:VectorToObjectSpace(to), Vo[2]
+						To = Ko(po.X, po.Y, po.Z, io.X, io.Y, io.Z, ko.X, ko.Y, ko.Z)
+						p = if To then if To < Ho - 0.25 then if p then if Vo[4] < p then Vo[4] else p else Vo[4] else p else p
+					end
+					vo = p and jo(p == 1 and 0.12 or p == 2 and 0.4 or 0.25) or 0
+				end
+				ho[oo], lo[oo] = vo, true
+				Zo, qo = Zo + vo, qo + 1
+			end
+		end
+		if qo < Mo.n * 0.6 then
+			return
+		end
+		Uo, fo = Zo / qo, Mo.mean
+		for p = 1, Mo.n, 1 do
+			Mo.ll[p] = Mo.ll[p] * 0.985 + (lo[p] and ho[p] or Uo)
+		end
+		Mo.shots += 1
+		if Oo == 1 then
+			to = -math.huge
+			for p = 1, Mo.n, 1 do
+				to = if lo[p] then if ho[p] > to then ho[p] else to else to
+			end
+			local p, vo, To = 0, 0, 0
+			for jo = 1, Mo.n, 1 do
+				if lo[jo] then
+					if ho[jo] > to - 1 then
+						Jo = xo(ho[jo] - to)
+						local xo, Ko, bo = p + Jo, vo + Jo * (Mo.lo + (jo - 1) * Mo.step), To + 1
+						p, vo, To = xo, Ko, bo
+					end
+				end
+			end
+			if p > 0 then
+				if To <= 24 then
+					if to > Uo + 1.5 then
+						Ho = vo / p - fo
+						Mo.jit = Lo(Fo(Mo.jit * Mo.jit * 0.85 + Ho * Ho * 0.15), 0.01, 0.12)
+					end
+				end
+			end
+			local p = No and Yo[No]
+			if p then
+				if p[4] == 3 then
+					local p = Ao.char
+					local Fo = p and p:FindFirstChildOfClass("Humanoid")
+					Mo.acc[2] += 1
+					if if p then not p.Parent else not p then
+						Mo.acc[1] += 1
+					elseif Fo then
+						if Fo.Health <= 0 then
+							Mo.acc[1] += 1
+						end
+					else
+						Mo.acc[1] += 1
+					end
+					if Mo.acc[2] > 60 then
+						Mo.acc[1], Mo.acc[2] = Mo.acc[1] * 0.5, Mo.acc[2] * 0.5
+					end
+				end
+			end
+		end
+		yo()
+		_o()
+	end
+	l.track = function(p)
+		local Fo = mo(p)
+		if Fo then
+			if #Fo.t > 10 then
+				if Fo.hum.Health > 0 then
+					co(Fo)
+					ro(Fo)
+				end
+			end
+		end
+	end
+	l.lead = function(p)
+		local Fo = mo(p)
+		return Fo and i(Fo) or k:GetNetworkPing()
+	end
+	l.predict = function(p, Fo)
+		local vo = mo(p)
+		if vo then
+			if #vo.t < 10 then
+				return nil
+			end
+		else
+			return nil
+		end
+		co(vo)
+		p = Po(vo)
+		return zo(vo, Fo or (i(vo)), p), p
+	end
+	l.odds = function(p, i, Fo, vo)
+		local To, xo = getfenv(), mo(p)
+		if xo then
+			if i then
+				if not (i.taus) then
+					return 0, 0
+				end
+			else
+				return 0, 0
+			end
+		else
+			return 0, 0
+		end
+		p = vo - Fo
+		if p.Magnitude < 0.001 then
+			return 0, 0
+		end
+		p = p.Unit
+		local jo, Ao = I(xo)
+		vo = xo.dl
+		table.clear(vo)
+		for ro, Ko in jo, nil, nil do
+			vo[ro] = Ko[1]:VectorToObjectSpace(p)
+		end
+		local ro, Ko, yo, _o = Mo.acc[1] / Mo.acc[2], i.cloud, i.cw, 0
+		for bo, Uo in i.taus, nil, nil do
+			xo, To = Uo.point, 0
+			for i, i in Ko, nil, nil do
+				bo = Xo(jo, Ao, Fo, p, vo, xo + i[1], ro)
+				To = if bo > 0 then To + bo * i[2] else To
+			end
+			_o += To * Uo.w
+		end
+		return Lo(_o / Do(yo, 9.9999999999999995e-07), 0, 1), yo
+	end
+	l.plan = function(p)
+		local Fo = mo(p)
+		if Fo then
+			if #Fo.t < 10 then
+				return nil
+			elseif Fo.hum.Health <= 0 then
+				return nil
+			end
+		else
+			return nil
+		end
+		co(Fo)
+		local Lo, vo, To = Po(Fo), so()
+		local so, xo, jo = zo(Fo, vo, Lo), no(Fo, Lo), wo(Fo)
+		local no, Ao = Co(jo)
+		local Co, co, ro, Ko = ao(jo).Magnitude, {}, {}, {}
+		jo, p = { mode = Lo, key = xo, tau = vo, sd = To, f = no, c = Ao, sh = Co, mean = R, lines = co, cloud = ro, taus = Ko, cw = 0 }
+		if Eo.learn then
+			if Lo ~= "idle" then
+				local Xo, yo = V(Fo, xo, Lo, Co)
+				if Xo then
+					local V = no * Xo.X + Ao * Xo.Y + Q * Xo.Z
+					jo.mean = Xo
+					co[#co + 1] = (no * yo.X + Ao * yo.Y + Q * yo.Z).Unit
+					p = V
+				else
+					p = R
+				end
+			else
+				p = R
+			end
+		else
+			p = R
+		end
+		for V, R in Wo, nil, nil do
+			local Xo = Do(0.02, vo + R[1] * To)
+			Ko[V] = { tau = Xo, w = R[2], point = (R[1] == 0 and so or zo(Fo, Xo, Lo)) + p }
+		end
+		jo.point = Ko[3].point
+		p = 0
+		if Eo.learn then
+			vo, so, To = S(), jo.mean, {}
+			for V, R in Fo.res, nil, nil do
+				V = eo(R, vo, xo, Lo, Co)
+				if V > 0.04 then
+					To[#To + 1] = { no * (R[2] - so.X) + Ao * (R[3] - so.Y) + Q * (R[4] - so.Z), V }
+				end
+			end
+			if #To > 28 then
+				table.sort(To, function(V, i)
+					return V[2] > i[2]
+					end)
+				for V = #To, 29, -1 do
+					To[V] = nil
+				end
+			end
+			for V, V in To, nil, nil do
+				ro[#ro + 1] = V
+				p += V[2]
+			end
+		end
+		To = Lo == "air" or Lo == "prejump" or Lo == "fly"
+		vo, Fo = To and 1.7 or 0.35, To and 1.25 or 1
+		To, so = (0.3 + 0.045 * Co) * Fo, (0.3 + 0.025 * Co) * Fo
+		for V, V in Bo, nil, nil do
+			ro[#ro + 1] = { no * (V[1] * To) + Ao * (V[2] * so) + Q * (V[3] * vo), V[4] * 1.5 }
+		end
+		jo.cw = p + 1.5
+		p = Ko[#Ko].point - Ko[1].point
+		if p.Magnitude > 0.5 then
+			co[#co + 1] = p.Unit
+		end
+		co[#co + 1] = -Q
+		return jo
+	end
+	l.note = function(V, p, i)
+
+		if typeof(p) ~= "Vector3" then
+			return
+		elseif typeof(i) ~= "Vector3" then
+			return
+		end
+		local Q = mo(V)
+		if Q then
+			if #Q.t < 2 then
+				return
+			end
+		else
+			return
+		end
+		V = {}
+		for Fo, so in I(Q), nil, nil do
+			V[Fo] = { so[5], so[3], so[6], so[7] }
+		end
+		Go[#Go + 1] = { t = S(), ping = k:GetNetworkPing(), h = Q, char = Q.char, root = Q.root, o = p, a = i, tpl = V }
+		if #Go > 16 then
+			table.remove(Go, 1)
+		end
+	end
+	l.fired = function(V, p, i)
+		local k = getfenv()
+		if typeof(p) ~= "Vector3" then
+			return
+		end
+		if typeof(i) == "Instance" then
+			if i.Parent == nil then
+				return
+			end
+		end
+		local I = S()
+		local S, R
+		for Q = #Go, 1, -1 do
+			local Fo = Go[Q]
+			if I - Fo.t > 1.5 then
+				break
+			end
+			local so = typeof(V) == "Vector3" and V or Fo.o
+			local zo, Co = p - so, Fo.a - so
+			if zo.Magnitude > 0.05 then
+				if Co.Magnitude > 0.05 then
+					Fo = 1 - zo.Unit:Dot(Co.Unit)
+					if S then
+						if Fo < S then
+							S, R = Fo, Q
+						end
+					else
+						S, R = Fo, Q
+					end
+				end
+			end
+		end
+		if R then
+			if S > 0.0004 then
+				return
+			end
+		else
+			return
+		end
+		I = table.remove(Go, R)
+		local S = { t = I.t, ping = I.ping, s = typeof(V) == "Vector3" and V or I.o, e = p, tpl = I.tpl, char = I.char, root = I.root, ts = {}, cs = {}, kind = 0, stop = I.t + I.ping + Mo.lo + (Mo.n - 1) * Mo.step + 0.05 }
+		if typeof(i) == "Instance" and i:IsDescendantOf(I.char) then
+			S.kind = 1
+			for V, R in I.tpl, nil, nil do
+				if R[3] == i then
+					S.hit = V
+					break
+				end
+			end
+		end
+		i = I.h
+		if i.char == I.char then
+			p, k = i.t, i.cf
+			for V = o(i, I.t - 0.25) or 1, #p, 1 do
+				S.ts[#S.ts + 1] = p[V]
+				S.cs[#S.cs + 1] = k[V]
+			end
+		end
+		go[#go + 1] = S
+	end
+	uo()
+end
+
+-- public API
+function getPredictedPosition(player, tau)
+	local pos, mode = l.predict(player, tau)
+	return pos, mode
+end
+
+
+-- optional global
+getgenv().getPredictedPosition = getPredictedPosition
+getgenv().shitaro_motion = l
 -- Avaible Space
 
 local DIRECTION_COUNT = 128   -- сколько направлений проверять по сфере (больше = точнее, но тяжелее)
@@ -1335,12 +2089,12 @@ local function shootMurderer(trg)
 	local shootEvent = gun:FindFirstChild("Shoot")	
 	if trg == findMurderer() then
 		if _G.Combat.WallbangSheriff() then
-			shootEvent:FireServer(CFrame.new(getAvailableSpace(_G.GetPredictedPosition(trg), 15)), CFrame.new((_G.GetPredictedPosition(trg))))
+			shootEvent:FireServer(CFrame.new(getAvailableSpace(getPredictedPosition(trg), 15)), CFrame.new((getPredictedPosition(trg))))
 		else
-			shootEvent:FireServer(CFrame.new(rightHand.Position), CFrame.new((_G.GetPredictedPosition(trg))))
+			shootEvent:FireServer(CFrame.new(rightHand.Position), CFrame.new((getPredictedPosition(trg))))
 		end
 	else
-		shootEvent:FireServer(CFrame.new(getAvailableSpace(_G.GetPredictedPosition(trg), 15)), CFrame.new((_G.GetPredictedPosition(trg))))
+		shootEvent:FireServer(CFrame.new(getAvailableSpace(getPredictedPosition(trg), 15)), CFrame.new((getPredictedPosition(trg))))
 	end
 end
 
@@ -1415,6 +2169,11 @@ local flingSessionId = 0
 local savedStartCFrame = nil
 local savedGhostLinearVel = nil
 local savedGhostAngularVel = nil
+local savedGhostCFrame = nil
+
+-- Переключение цели "на лету" (без StopFling → без телепорта назад)
+local pendingTarget = nil
+local pendingGhost = nil
 
 local slamState = {
 	enabled = false,
@@ -1422,6 +2181,9 @@ local slamState = {
 	target = nil,
 	loc = CFrame.new()
 }
+
+local lastTargetState = nil
+local lastFloorMaterial = nil
 
 local function getRootJoint(character)
 	if not character then return nil end
@@ -1442,6 +2204,7 @@ end
 
 local shakeDir = 1
 local ghostClone = nil
+local ghostChar = nil
 local ghostParts = {}
 
 local function removeGhostClone()
@@ -1450,18 +2213,21 @@ local function removeGhostClone()
 		ghostClone:Destroy()
 		ghostClone = nil
 	end
+	ghostChar = nil
 end
 
 local function createGhostClone(char)
 	removeGhostClone()
 	if not char then return nil end
+	local charRoot = char:FindFirstChild("HumanoidRootPart")
+	if not charRoot then return nil end
 
 	local oldArchivable = char.Archivable
 	char.Archivable = true
-	local clone = char:Clone()
+	local ok, clone = pcall(function() return char:Clone() end)
 	char.Archivable = oldArchivable
+	if not ok or not clone then return nil end
 
-	if not clone then return nil end
 	clone.Name = "DesyncGhost"
 
 	for _, desc in ipairs(clone:GetDescendants()) do
@@ -1477,11 +2243,11 @@ local function createGhostClone(char)
 			if desc.Name == "HumanoidRootPart" then
 				desc.Transparency = 1
 			else
-				desc.Transparency = 0.5
+				desc.Transparency = 0
 			end
 			ghostParts[#ghostParts + 1] = {
 				part = desc,
-				offset = desc.CFrame:ToObjectSpace(char:GetPivot())
+				offset = charRoot.CFrame:ToObjectSpace(desc.CFrame)
 			}
 		elseif desc:IsA("Decal") or desc:IsA("Texture") then
 			desc.Transparency = 0.5
@@ -1489,6 +2255,7 @@ local function createGhostClone(char)
 	end
 
 	clone.Parent = workspace
+	ghostChar = char
 	return clone
 end
 
@@ -1525,26 +2292,23 @@ local function restoreInvisState()
 	end
 end
 
-local function applyHorizontalFling(character, pushDir, power, spinPower)
-	local horizVel = Vector3.new(pushDir.X * power, 0, pushDir.Z * power)
-	for _, desc in ipairs(character:GetDescendants()) do
-		if desc:IsA("BasePart") then
-			desc.AssemblyLinearVelocity = horizVel
-			desc.AssemblyAngularVelocity = spinPower > 0 and Vector3.new(0, spinPower, 0) or Vector3.zero
-		end
-	end
-end
-
-local savedGhostCFrame = nil
-
 local function StopFling(immediate)
-	local wasGhost = slamState.ghost
+	if not activeFlingRunning then return end
+
+	local myStopSession = flingSessionId
 	local returnLinVel = savedGhostLinearVel
 	local returnAngVel = savedGhostAngularVel
-	local returnGhostCF = savedGhostCFrame or slamState.loc
+	-- ВАЖНО: возвращаем не в точку старта флинга, а туда, где игрок реально стоял
+	-- (slamState.loc обновляется каждый кадр). Иначе при ходьбе во время флинга
+	-- игрока отбрасывает назад.
+	local targetCFrame = slamState.loc
+
 	savedGhostLinearVel = nil
 	savedGhostAngularVel = nil
 	savedGhostCFrame = nil
+	savedStartCFrame = nil
+	pendingTarget = nil
+	pendingGhost = nil
 
 	activeFlingRunning = false
 	slamState.enabled = false
@@ -1553,67 +2317,62 @@ local function StopFling(immediate)
 	removeGhostClone()
 
 	local char = player.Character
+	if not char then
+		restoreInvisState()
+		return
+	end
+
 	local rj = getRootJoint(char)
 	if rj then rj.Enabled = true end
 
-	local endChar = player.Character
-	local endRoot = endChar and endChar:FindFirstChild("HumanoidRootPart")
-	local endHumanoid = endChar and endChar:FindFirstChildOfClass("Humanoid")
-
+	local endHumanoid = char:FindFirstChildOfClass("Humanoid")
 	if camera and endHumanoid then
 		camera.CameraSubject = endHumanoid
 	end
-	if endRoot and endRoot.Parent and savedStartCFrame then
-		if wasGhost then
-			local targetReturnCFrame = returnGhostCF
-			savedStartCFrame = nil
-			local function applyGhostRestore()
-				if endRoot and endRoot.Parent and targetReturnCFrame then
-					endRoot.CFrame = targetReturnCFrame
-					if returnLinVel then
-						endRoot.AssemblyLinearVelocity = returnLinVel
-					end
-					if returnAngVel then
-						endRoot.AssemblyAngularVelocity = returnAngVel
-					end
-				end
-				if endHumanoid and endHumanoid.Parent then
-					endHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-				end
-				restoreInvisState()
-			end
-			if immediate then
-				applyGhostRestore()
-			else
-				task.delay(0.05, applyGhostRestore)
-			end
-		else
-			applyHorizontalFling(endChar, Vector3.zero, 0, 0)
-			local targetReturnCFrame = savedStartCFrame
-			savedStartCFrame = nil
-			local function applyDefaultRestore()
-				if endRoot and endRoot.Parent and targetReturnCFrame then
-					endRoot.CFrame = targetReturnCFrame
-				end
-				if endHumanoid and endHumanoid.Parent then
-					endHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-				end
-				if endChar and endChar.Parent then
-					applyHorizontalFling(endChar, Vector3.zero, 0, 0)
-					restoreInvisState()
-				end
-			end
-			if immediate then
-				applyDefaultRestore()
-			else
-				task.delay(0.05, applyDefaultRestore)
+
+	local function doRestore()
+		if flingSessionId ~= myStopSession then return end
+		restoreInvisState()
+
+		if not char or not char.Parent then return end
+		local root = char:FindFirstChild("HumanoidRootPart")
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not root then return end
+
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.AssemblyLinearVelocity = Vector3.zero
+				part.AssemblyAngularVelocity = Vector3.zero
 			end
 		end
+
+		if targetCFrame then
+			root.CFrame = targetCFrame
+			if returnLinVel then root.AssemblyLinearVelocity = returnLinVel end
+			if returnAngVel then root.AssemblyAngularVelocity = returnAngVel end
+		end
+
+		if hum and hum.Parent then
+			hum.PlatformStand = false
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+			task.wait(0.1)
+			if flingSessionId ~= myStopSession then return end
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+		end
+	end
+
+	if immediate then
+		doRestore()
+	else
+		task.delay(0.05, doRestore)
 	end
 end
 
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
+local rayFilterCache = {}
 
 local cachedPing = 0.05
 local lastPingUpdate = 0
@@ -1623,13 +2382,15 @@ local function getCachedPing()
 	if (now - lastPingUpdate) >= 0.25 then
 		lastPingUpdate = now
 		pcall(function()
-			cachedPing = player:GetNetworkPing()
+			local p = player:GetNetworkPing()
+			if type(p) == "number" and p > 0 then
+				cachedPing = p
+			end
 		end)
 	end
 	return cachedPing
 end
 
--- Трекер паттернов движения + компенсация чужого флинга
 local function createPatternTracker()
 	return {
 		velHistory = {},
@@ -1644,7 +2405,9 @@ local function createPatternTracker()
 		lastValidPos = nil,
 		lastValidVel = Vector3.zero,
 		foreignFlingActive = false,
-		foreignFlingTimer = 0
+		foreignFlingTimer = 0,
+		justLanded = false,
+		isRagdoll = false
 	}
 end
 
@@ -1656,8 +2419,6 @@ local function updatePatternAndCompensate(tracker, targetRoot, targetHum, target
 	local totalSpeed = targetVel.Magnitude
 	local angSpeed = targetRoot.AssemblyAngularVelocity.Magnitude
 
-	-- 1. Детект и компенсация чужого флинга:
-	-- Если у цели аномальный всплеск скорости/вращения или телепорт-рывок от чужого флинга, но она ещё не улетела окончательно
 	local isForeignFlingSpike = (totalSpeed > 115 and totalSpeed <= 850) or (angSpeed > 35)
 	if tracker.lastValidPos then
 		local stepDist = (pos - tracker.lastValidPos).Magnitude
@@ -1676,31 +2437,57 @@ local function updatePatternAndCompensate(tracker, targetRoot, targetHum, target
 		end
 	end
 
-	-- Сохраняем последнюю «адекватную» скорость и позицию до чужого флинга
 	if not tracker.foreignFlingActive then
 		tracker.lastValidPos = pos
 		tracker.lastValidVel = targetVel
 		tracker.avgSpeed = (tracker.avgSpeed == 0) and horizSpeed or (tracker.avgSpeed * 0.85 + horizSpeed * 0.15)
 	end
 
-	-- 2. Запоминаем паттерны прыжков (если человек прыгает туда-сюда / бхопит)
-	local targetState = targetHum:GetState()
-	local isAirborne = (targetHum.FloorMaterial == Enum.Material.Air)
-		and (targetState == Enum.HumanoidStateType.Jumping or targetState == Enum.HumanoidStateType.Freefall or math.abs(targetVel.Y) > 3)
+	local currentState = targetHum:GetState()
+	local isRagdoll = (
+		currentState == Enum.HumanoidStateType.Physics or 
+		currentState == Enum.HumanoidStateType.Ragdoll or
+		currentState == Enum.HumanoidStateType.FallingDown or
+		currentState == Enum.HumanoidStateType.PlatformStanding or
+		targetHum.Health <= 0 or
+		targetHum.PlatformStand == true
+	)
+	tracker.isRagdoll = isRagdoll
+
+	local currentFloor = targetHum.FloorMaterial
+	local justLanded = false
+
+	if not isRagdoll then
+		if (lastFloorMaterial == Enum.Material.Air or lastTargetState == Enum.HumanoidStateType.Freefall or lastTargetState == Enum.HumanoidStateType.Jumping) 
+		   and currentFloor ~= Enum.Material.Air then
+			justLanded = true
+		end
+		if currentState == Enum.HumanoidStateType.Landed then
+			justLanded = true
+		end
+	end
+
+	lastTargetState = currentState
+	lastFloorMaterial = currentFloor
+	tracker.justLanded = justLanded
+
+	local isAirborne = false
+	if not isRagdoll then
+		isAirborne = (currentFloor == Enum.Material.Air)
+			and (currentState == Enum.HumanoidStateType.Jumping or currentState == Enum.HumanoidStateType.Freefall or math.abs(targetVel.Y) > 3)
+	end
 
 	if isAirborne and not tracker.lastAirborne then
 		tracker.jumpTimestamps[#tracker.jumpTimestamps + 1] = now
 	end
 	tracker.lastAirborne = isAirborne
 
-	-- Чистим старые прыжки старше 3 секунд
 	while #tracker.jumpTimestamps > 0 and (now - tracker.jumpTimestamps[1]) > 3.0 do
 		table.remove(tracker.jumpTimestamps, 1)
 	end
 	tracker.bunnyHopFrequency = #tracker.jumpTimestamps / 3.0
 
-	-- 3. Запоминаем паттерн стрейфов (резкие развороты влево-вправо / вперёд-назад)
-	if horizSpeed > 2 and not tracker.foreignFlingActive then
+	if horizSpeed > 2 and not tracker.foreignFlingActive and not isRagdoll then
 		local dir = horizVel.Unit
 		if tracker.lastHorizDir.Magnitude > 0.5 then
 			local dot = dir:Dot(tracker.lastHorizDir)
@@ -1717,14 +2504,11 @@ local function updatePatternAndCompensate(tracker, targetRoot, targetHum, target
 		tracker.reversalWindowStart = now
 	end
 
-	-- Кольцевой буфер последних скоростей для оценки ускорения/смены направления
 	tracker.velHistory[#tracker.velHistory + 1] = {t = now, v = tracker.foreignFlingActive and tracker.lastValidVel or targetVel}
 	if #tracker.velHistory > 12 then
 		table.remove(tracker.velHistory, 1)
 	end
 
-	-- Выбираем эффективную скорость для предикта:
-	-- если по цели бьёт чужой флинг, демпфируем аномальный выброс и опираемся на её нормальный вектор + затухающий импульс
 	local effectiveVel = targetVel
 	if tracker.foreignFlingActive then
 		local dampedSpike = targetVel.Unit * math.min(totalSpeed * 0.28, 65)
@@ -1735,18 +2519,21 @@ local function updatePatternAndCompensate(tracker, targetRoot, targetHum, target
 end
 
 local function flingPlayer(targetPlayer, useGhost)
-	-- Если повторно вызвали флинг на ту же цель и тем же режимом — просто выключаем
-	if activeFlingRunning and slamState.target == targetPlayer and slamState.ghost == (useGhost == true) then
+	if not targetPlayer then return end
+	local newGhost = (useGhost == true)
+
+	-- Toggle off: та же цель и тот же режим
+	if activeFlingRunning and slamState.target == targetPlayer and slamState.ghost == newGhost then
 		StopFling(false)
 		return
 	end
-	if not targetPlayer then return end
 
-	-- Если уже запущен любой предыдущий флинг (включая гост-флинг на другую цель или переключение режима) —
-	-- мгновенно и чисто стопаем его со сбросом старого цикла и восстановлением состояния
+	-- ФЛИНГ УЖЕ ИДЁТ — просто переключаем цель.
+	-- Никакого StopFling(true) → никакого телепорта назад.
 	if activeFlingRunning then
-		flingSessionId = flingSessionId + 1
-		StopFling(true)
+		pendingTarget = targetPlayer
+		pendingGhost = newGhost
+		return
 	end
 
 	flingSessionId = flingSessionId + 1
@@ -1754,8 +2541,11 @@ local function flingPlayer(targetPlayer, useGhost)
 
 	activeFlingRunning = true
 	slamState.enabled = true
-	slamState.ghost = (useGhost == true)
+	slamState.ghost = newGhost
 	slamState.target = targetPlayer
+
+	lastTargetState = nil
+	lastFloorMaterial = nil
 
 	saveInvisState()
 	setInvisEnabled(false)
@@ -1771,9 +2561,16 @@ local function flingPlayer(targetPlayer, useGhost)
 
 	local startChar = player.Character
 	local startRoot = startChar and startChar:FindFirstChild("HumanoidRootPart")
-	savedStartCFrame = startRoot and startRoot.CFrame
-	savedGhostLinearVel = startRoot and startRoot.AssemblyLinearVelocity
-	savedGhostAngularVel = startRoot and startRoot.AssemblyAngularVelocity
+	if not startRoot then
+		StopFling(false)
+		return
+	end
+
+	savedStartCFrame = startRoot.CFrame
+	savedGhostLinearVel = startRoot.AssemblyLinearVelocity
+	savedGhostAngularVel = startRoot.AssemblyAngularVelocity
+	savedGhostCFrame = startRoot.CFrame
+	slamState.loc = startRoot.CFrame
 
 	local lastTargetSpeed = 0
 	local cachedRootJoint = getRootJoint(startChar)
@@ -1781,6 +2578,22 @@ local function flingPlayer(targetPlayer, useGhost)
 	local tracker = createPatternTracker()
 
 	while activeFlingRunning and mySession == flingSessionId do
+		-- === Переключение цели "на лету" ===
+		if pendingTarget then
+			slamState.target = pendingTarget
+			slamState.ghost = pendingGhost
+			pendingTarget = nil
+			pendingGhost = nil
+			tracker = createPatternTracker()
+			lastTargetState = nil
+			lastFloorMaterial = nil
+			lastTargetSpeed = 0
+			-- Если переключились из ghost в не-ghost — убираем клон
+			if not slamState.ghost and ghostClone then
+				removeGhostClone()
+			end
+		end
+
 		local dt = RunService.Heartbeat:Wait()
 		if not activeFlingRunning or mySession ~= flingSessionId then
 			break
@@ -1789,7 +2602,8 @@ local function flingPlayer(targetPlayer, useGhost)
 		setInvisEnabled(false)
 
 		local char = player.Character
-		local targetChar = targetPlayer and targetPlayer.Character
+		local currentTarget = slamState.target
+		local targetChar = currentTarget and currentTarget.Character
 		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
 		local myHum = char and char:FindFirstChildOfClass("Humanoid")
 		local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
@@ -1812,7 +2626,7 @@ local function flingPlayer(targetPlayer, useGhost)
 		end
 
 		if not (char and char.Parent and myRoot and myRoot.Parent and myHum and myHum.Health > 0) then
-			continue
+			break
 		end
 
 		if char ~= lastJointChar then
@@ -1820,15 +2634,24 @@ local function flingPlayer(targetPlayer, useGhost)
 			cachedRootJoint = getRootJoint(char)
 		end
 
+		-- Ghost-клон (визуалка для нас)
 		if slamState.ghost then
-			if not ghostClone or not ghostClone.Parent then
+			if not ghostClone or not ghostClone.Parent or ghostChar ~= char then
 				ghostClone = createGhostClone(char)
 			end
 		else
 			if ghostClone then
 				removeGhostClone()
 			end
-			if camera and camera.CameraSubject ~= targetHum then
+		end
+
+		-- Камера: в ghost-режиме — на себе (не на цели), в обычном — на цели.
+		if camera then
+			if slamState.ghost then
+				if myHum and camera.CameraSubject ~= myHum then
+					camera.CameraSubject = myHum
+				end
+			elseif camera.CameraSubject ~= targetHum then
 				camera.CameraSubject = targetHum
 			end
 		end
@@ -1847,17 +2670,15 @@ local function flingPlayer(targetPlayer, useGhost)
 
 		slamState.loc = myRoot.CFrame
 
-		-- Обновляем трекер паттернов и получаем скорректированную скорость с компенсацией чужого флинга
 		local effectiveVel, isAirborne = updatePatternAndCompensate(tracker, targetRoot, targetHum, targetVel, dt)
+		local justLanded = tracker.justLanded
+		local isRagdoll = tracker.isRagdoll
 
 		local myPing = getCachedPing()
 		local baseHorizPred = (myPing * 4.5) + 0.035
-
-		-- Адаптация горизонтального предикта под стрейфы (если человек мечется туда-сюда — урезаем упреждение, чтобы не пролетать мимо)
 		local strafeScale = 1.0 - (tracker.strafeJitter * 0.55)
 		local horizPredTime = baseHorizPred * strafeScale
 
-		-- Адаптация вертикального предикта под частые прыжки (бхоп / прыжки туда-сюда)
 		local bhopBoost = math.clamp(tracker.bunnyHopFrequency * 0.04, 0, 0.08)
 		local jumpPredTime = math.clamp((myPing * 2.2) + 0.04 + bhopBoost, 0.05, 0.34)
 
@@ -1868,12 +2689,23 @@ local function flingPlayer(targetPlayer, useGhost)
 
 		local gravity = workspace.Gravity
 		local predY = 0
-		if isAirborne then
+
+		if isRagdoll or targetHum.Health <= 0 then
+			predY = 0
+		elseif justLanded then
+			predY = 0
+		elseif isAirborne then
 			local rawJumpY = (clampedTargetVel.Y * jumpPredTime) - (0.5 * gravity * (jumpPredTime ^ 2))
 
-						if rawJumpY < 0 then
-				local hipOffset = (targetHum.HipHeight > 0 and targetHum.HipHeight or 2) + (targetRoot.Size.Y * 0.5)
-				rayParams.FilterDescendantsInstances = {char, targetChar}
+			if rawJumpY < 0 then
+				local hip = targetHum.HipHeight
+				if type(hip) ~= "number" or hip <= 0 then hip = 2 end
+				local hipOffset = hip + (targetRoot.Size.Y * 0.5)
+
+				rayFilterCache[1] = char
+				rayFilterCache[2] = targetChar
+				rayParams.FilterDescendantsInstances = rayFilterCache
+
 				local rayResult = workspace:Raycast(targetRoot.Position, Vector3.new(0, rawJumpY - hipOffset - 1, 0), rayParams)
 				if rayResult then
 					local maxDrop = (rayResult.Position.Y + hipOffset) - targetRoot.Position.Y
@@ -1881,16 +2713,13 @@ local function flingPlayer(targetPlayer, useGhost)
 				end
 			end
 
-			-- Убрал ограничение снизу (-8), чтобы предикт не обрывался при падении с высоты
-			-- Оставили только верхний лимит (7), чтобы не улетать слишком высоко при прыжках
-			predY = math.min(rawJumpY, 7) 
+			predY = math.clamp(rawJumpY, -8, 7)
 		elseif tracker.bunnyHopFrequency > 0.65 then
-			-- Если человек серийно прыгает туда-сюда и только что коснулся земли — сразу закладываем следующий подскок
 			local predictedJumpVel = targetHum.JumpPower > 0 and targetHum.JumpPower or 50
 			local nextHopTime = math.min(jumpPredTime * 0.65, 0.14)
 			predY = math.clamp((predictedJumpVel * nextHopTime) - (0.5 * gravity * (nextHopTime ^ 2)), 0, 4.5)
 		else
-			predY = clampedTargetVel.Y * horizPredTime * 0.15
+			predY = clampedTargetVel.Y * horizPredTime * 0.1
 		end
 
 		local predOffset = Vector3.new(
@@ -1899,31 +2728,44 @@ local function flingPlayer(targetPlayer, useGhost)
 			clampedTargetVel.Z * horizPredTime
 		)
 
-		-- При чужом флинге дополнительно стягиваем позицию ближе к центру цели, чтобы сбить чужой импульс
-		if tracker.foreignFlingActive then
+		if isRagdoll then
+			predOffset = predOffset * 0.2
+		elseif tracker.foreignFlingActive then
 			predOffset = predOffset * 0.5
 		end
 
 		shakeDir = -shakeDir
 		local shakeOffset = Vector3.zero
-		if clampedTargetVel.Magnitude > 1 then
+		if clampedTargetVel.Magnitude > 1 and not isRagdoll and not justLanded then
 			local dir = clampedTargetVel.Unit
-			local yMult = isAirborne and 0.25 or 0
-			-- При активных стрейфах туда-сюда расширяем зону захвата тряски
+			local yMult = (isAirborne and not isRagdoll) and 0.25 or 0
 			local shakeRadius = 5 + (tracker.strafeJitter * 2.5)
 			shakeOffset = Vector3.new(dir.X, dir.Y * yMult, dir.Z) * (shakeRadius * shakeDir)
 		end
 
-		local slamPos = targetRoot.Position + predOffset + shakeOffset + Vector3.new(0, 1, 0)
-		local _, currentYRot, _ = slamState.loc:ToEulerAnglesYXZ()
-		local targetDesyncCFrame = CFrame.new(slamPos) * CFrame.Angles(0, currentYRot, 0)
+		local yOffset = isRagdoll and 0 or 1
+		local slamPos = targetRoot.Position + predOffset + shakeOffset + Vector3.new(0, yOffset, 0)
+
+		local lookVec = slamState.loc.LookVector
+		local flatLook = Vector3.new(lookVec.X, 0, lookVec.Z)
+		if flatLook.Magnitude < 0.01 then
+			flatLook = Vector3.new(0, 0, -1)
+		else
+			flatLook = flatLook.Unit
+		end
+		local targetDesyncCFrame = CFrame.lookAt(slamPos, slamPos + flatLook)
+
+		-- =========================================================
+		-- ГЛАВНЫЙ ФИКС: В ОБОИХ РЕЖИМАХ реальный HRP летит к цели.
+		-- Без этого сервер не видит тебя рядом с целью и НЕ ФЛИНГУЕТ.
+		-- Ghost-клон — это лишь локальная визуалка поверх.
+		-- =========================================================
+		if cachedRootJoint and cachedRootJoint.Parent then
+			cachedRootJoint.Enabled = false
+		end
 
 		if slamState.ghost and ghostClone then
 			moveGhostFast(targetDesyncCFrame)
-		end
-
-		if cachedRootJoint and cachedRootJoint.Parent then
-			cachedRootJoint.Enabled = false
 		end
 
 		myRoot.CFrame = targetDesyncCFrame
@@ -1931,6 +2773,7 @@ local function flingPlayer(targetPlayer, useGhost)
 		myRoot.AssemblyAngularVelocity = savedAngVel
 
 		RunService.RenderStepped:Wait()
+
 		if not activeFlingRunning or mySession ~= flingSessionId then
 			if cachedRootJoint and cachedRootJoint.Parent then
 				cachedRootJoint.Enabled = true
@@ -1938,12 +2781,12 @@ local function flingPlayer(targetPlayer, useGhost)
 			break
 		end
 
-		if myRoot and myRoot.Parent and slamState.ghost then
+		-- Откат реального HRP в исходную точку (в обоих режимах)
+		if myRoot and myRoot.Parent then
 			myRoot.CFrame = slamState.loc
 			myRoot.AssemblyLinearVelocity = savedVel
 			myRoot.AssemblyAngularVelocity = savedAngVel
 		end
-
 		if cachedRootJoint and cachedRootJoint.Parent then
 			cachedRootJoint.Enabled = true
 		end
@@ -1956,16 +2799,21 @@ end
 
 -- AutoGrab
 workspace.DescendantAdded:Connect(function(descendant)
-	if descendant.Name == "GunDrop" then
-		local role = GetRole(LocalPlayer)
-		if _G.Combat.AutoGrabGun() and role == "Innocent" then
-			if not descendant.Parent then return end
-			local char = LocalPlayer.Character
-			if not char then return end
-			descendant:PivotTo(char.PrimaryPart.CFrame)
-		end
-	end
-end)
+        if descendant.Name == "GunDrop" then
+           if _G.Combat.AutoGrabGun() and (GetRole(LocalPlayer) == "Innocent" or GetRole(LocalPlayer) == "Murderer") then
+                local char = LocalPlayer.Character
+                if not char or not char.PrimaryPart then
+                    return 
+                end
+                descendant:WaitForChild("TouchInterest", 2)
+                firetouchinterest(char.PrimaryPart, descendant, 0)
+                task.wait()
+                if descendant.Parent then
+                    firetouchinterest(char.PrimaryPart, descendant, 1)
+                end
+            end
+        end
+    end)
 
 -- Tracers
 local TracerEvent = ReplicatedStorage:WaitForChild("ClientServices").WeaponService:WaitForChild("GunFired")
@@ -1976,16 +2824,37 @@ _G.Visuals.TRCLOCALONLY = makeSetting(false, refreshAll())
 _G.Visuals.TRCCOLOR = ColorSequence.new(Color3.fromHex("ff80e1"))
 
 TracerEvent.OnClientEvent:Connect(function(hnd, strp, endp)
-	if not hnd or not endp or not _G.Visuals.TRCENABLED() then return end
-	local startPos
-	if LocalPlayer.Character:FindFirstChild(hnd.Parent.Name) then startPos = hnd.Position else startPos = LocalPlayer.Character.RightHand.Position end
-	local endPos = endp
+	if not hnd or not endp or not _G.Visuals.TRCENABLED() then
+    	return 
+	end
+
+	-- Определяем персонажа стреляющего
 	local plrt
-	if LocalPlayer.Character:FindFirstChild(hnd.Parent.Name) then plrt = hnd.Parent.Parent else plrt = hnd.Parent.Parent.Parent end
-	if _G.Visuals.TRCLOCALONLY() and plrt.Name ~= LocalPlayer.Name then return end
-	-- 1. Рассчитываем пропорцию мягких краёв в зависимости от длины луча
+	if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild(hnd.Parent.Name) then
+   		plrt = hnd.Parent.Parent
+	else
+    	plrt = hnd.Parent.Parent.Parent
+	end
+
+-- Проверка на валидность персонажа и фильтр "только свои трассера"
+	if not plrt or (_G.Visuals.TRCLOCALONLY() and plrt.Name ~= LocalPlayer.Name) then
+    	return 
+	end
+
+	-- Определяем стартовую точку (из объекта hnd или из руки стреляющего)
+	local startPos
+	if hnd:IsA("BasePart") then
+		startPos = hnd.Position
+	else
+    	local rightHand = plrt:FindFirstChild("RightHand") or plrt:FindFirstChild("Right Arm")
+    	startPos = rightHand and rightHand.Position or plrt:GetPivot().Position
+	end
+
+	local endPos = endp
 	local distance = (endPos - startPos).Magnitude
-	if distance < 0.1 then return end -- Защита от нулевой длины выстрела
+	if distance < 0.1 then
+    	return 
+	end
 
 	-- Ограничиваем до 0.49, чтобы начало и конец затухания не пересеклись на близкой дистанции
 	local edgeRatio = math.clamp(_G.Visuals.TRCFADE_STUDS / distance, 0.001, 0.49)
@@ -2994,31 +3863,38 @@ desynchook = hookmetamethod(game, "__index", newcclosure(function(self, key)
 end))
 
 -- Desync -- Invis
-
 RunService.Heartbeat:Connect(function()
-    if invisT.enabled and localPlayer.Character then
-        local character = localPlayer.Character
-        local root = character:WaitForChild("HumanoidRootPart")
-        if root then
-			invisT.old = true
-			for _,v in pairs(localPlayer.Character:GetChildren()) do
-				if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
-					v.LocalTransparencyModifier = 0.5
-					v.Reflectance = 0
-				end
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChild("Humanoid")
+	local root = character and character.PrimaryPart
+
+	if not invisT.busy and invisT.enabled and character and localPlayer:HasAppearanceLoaded() and root and humanoid and humanoid.Health > 0 and root.Position.Y < 5000 then
+		invisT.busy = true
+		invisT.old = true
+
+		for _, v in pairs(character:GetChildren()) do
+			if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
+				v.LocalTransparencyModifier = 0.5
+				v.Reflectance = 0
 			end
-            invisT.loc = root.CFrame
-			if root.AssemblyLinearVelocity.Magnitude < 0.01 then
-				root.AssemblyLinearVelocity = Vector3.new(0, 0.01, 0)
-			end
-            local newCframe = invisT.loc * CFrame.new(math.random(-1000,1000),math.random(10000,11000),math.random(-1000,1000))
-            root.CFrame = newCframe
-            RunService.RenderStepped:Wait()
-            root.CFrame = invisT.loc
-        end
-    end
-	if not invisT.enabled and invisT.old then
-		for _,v in pairs(localPlayer.Character:GetChildren()) do
+		end
+
+		invisT.loc = root.CFrame
+		if root.AssemblyLinearVelocity.Magnitude < 0.01 then
+			root.AssemblyLinearVelocity = Vector3.new(0, 0.01, 0)
+		end
+
+		root.CFrame = invisT.loc * CFrame.new(math.random(-1000, 1000), math.random(10000, 11000), math.random(-1000, 1000))
+		RunService.RenderStepped:Wait()
+
+		if root and root.Parent then
+			root.CFrame = invisT.loc
+		end
+		invisT.busy = false
+	end
+
+	if not invisT.enabled and invisT.old and character then
+		for _, v in pairs(character:GetChildren()) do
 			if v:IsA("BasePart") and v.Name ~= "HumanoidRootPart" then
 				v.LocalTransparencyModifier = 0
 			end
@@ -3117,6 +3993,11 @@ local function setupKnife(knife)
 			flingPlayer(targetPlayer, true)
 		end
 	end)
+	knife.Unequipped:Connect(function()
+		if savedGhostAngularVel ~= nil or savedGhostLinearVel ~= nil then
+			StopFling(false)
+		end
+	end)
 end
 
 -- 3. УПРАВЛЕНИЕ ВЫДАЧЕЙ И УДАЛЕНИЕМ НОЖА
@@ -3160,6 +4041,372 @@ if player.Character and FakeKnifeEnabled then
 	giveKnife()
 end
 
+-- Fly
+-- ============================================================
+-- Standalone Fly (No Keybinds, No Ragdoll on disable)
+-- ============================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local fly = {
+    enabled = false,
+    speed = 50,        -- Дефолтная скорость
+    ctrl = {f=0, b=0, l=0, r=0},
+    bv = nil,
+    bg = nil,
+    conn = nil,
+    inputBegan = nil,
+    inputEnded = nil
+}
+
+local function getChar()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+end
+
+local function cleanup()
+    -- Отключаем все соединения
+    if fly.conn then fly.conn:Disconnect() fly.conn = nil end
+    if fly.inputBegan then fly.inputBegan:Disconnect() fly.inputBegan = nil end
+    if fly.inputEnded then fly.inputEnded:Disconnect() fly.inputEnded = nil end
+    
+    -- Удаляем физические объекты
+    if fly.bv then fly.bv:Destroy() fly.bv = nil end
+    if fly.bg then fly.bg:Destroy() fly.bg = nil end
+    
+    local char, hrp, hum = getChar()
+    
+    -- Сбрасываем скорость, чтобы не влететь в стену/пол на огромной скорости
+    if hrp then
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+    end
+    
+    -- Восстанавливаем состояние Humanoid, чтобы не было рагдолла
+    if hum then
+        hum.PlatformStand = false
+        hum.AutoRotate = true
+        
+        -- Принудительно встаем, а потом бежим
+        pcall(function()
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end)
+        
+        task.delay(0.1, function()
+            if hum and hum.Parent then
+                pcall(function()
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end)
+            end
+        end)
+    end
+    
+    fly.ctrl = {f=0, b=0, l=0, r=0}
+end
+
+function ToggleFly(state)
+    if state == nil then state = not fly.enabled end
+    fly.enabled = state
+    local char, hrp, hum = getChar()
+    if not char or not hrp or not hum then return end
+
+    if fly.enabled then
+        cleanup()
+        hum.PlatformStand = true
+
+        local bv = Instance.new("BodyVelocity")
+        bv.Name = "FlyBV"
+        bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        bv.Velocity = Vector3.zero
+        bv.Parent = hrp
+        fly.bv = bv
+
+        local bg = Instance.new("BodyGyro")
+        bg.Name = "FlyBG"
+        bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+        bg.P = 9e4
+        bg.CFrame = hrp.CFrame
+        bg.Parent = hrp
+        fly.bg = bg
+
+        fly.inputBegan = UserInputService.InputBegan:Connect(function(input, gp)
+            if gp then return end
+            if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 1
+            elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = -1
+            elseif input.KeyCode == Enum.KeyCode.A then fly.ctrl.l = -1
+            elseif input.KeyCode == Enum.KeyCode.D then fly.ctrl.r = 1
+            end
+        end)
+
+        fly.inputEnded = UserInputService.InputEnded:Connect(function(input, gp)
+            if gp then return end
+            if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 0
+            elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = 0
+            elseif input.KeyCode == Enum.KeyCode.A then fly.ctrl.l = 0
+            elseif input.KeyCode == Enum.KeyCode.D then fly.ctrl.r = 0
+            end
+        end)
+
+        fly.conn = RunService.RenderStepped:Connect(function(dt)
+            if not fly.enabled then return end
+            local c, h, hu = getChar()
+            if not c or not h or not hu or hu.Health <= 0 then
+                fly.enabled = false
+                cleanup()
+                return
+            end
+
+            local moveDir = Vector3.zero
+            local cam = workspace.CurrentCamera.CFrame
+
+            -- Полное направление камеры (с наклоном по вертикали)
+            local look = cam.LookVector
+            local right = cam.RightVector
+
+            local hasInput = (fly.ctrl.f + fly.ctrl.b ~= 0 or fly.ctrl.l + fly.ctrl.r ~= 0)
+
+            if hasInput then
+                moveDir = (look * (fly.ctrl.f + fly.ctrl.b) + right * (fly.ctrl.l + fly.ctrl.r))
+                if moveDir.Magnitude > 0 then
+                    moveDir = moveDir.Unit
+                end
+            end
+
+            -- Когда стоим (нет ввода) — скорость 0, висим ровно
+            local targetVel = moveDir * fly.speed
+
+            if fly.bv then fly.bv.Velocity = targetVel end
+            if fly.bg then fly.bg.CFrame = cam end
+        end)
+    else
+        cleanup()
+    end
+end
+
+-- Автоматическое отключение при респавне
+LocalPlayer.CharacterAdded:Connect(function()
+    fly.enabled = false
+    cleanup()
+end)
+
+-- Noclip
+
+-- ============================================================
+-- Standalone Fly + Noclip (No Keybinds)
+-- ============================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+-- ================= FLY =================
+local fly = {
+    enabled = false,
+    speed = 50,
+    ctrl = {f=0, b=0, l=0, r=0},
+    bv = nil,
+    bg = nil,
+    conn = nil,
+    inputBegan = nil,
+    inputEnded = nil
+}
+
+local function getChar()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+end
+
+local function cleanupFly()
+    if fly.conn then fly.conn:Disconnect() fly.conn = nil end
+    if fly.inputBegan then fly.inputBegan:Disconnect() fly.inputBegan = nil end
+    if fly.inputEnded then fly.inputEnded:Disconnect() fly.inputEnded = nil end
+    if fly.bv then fly.bv:Destroy() fly.bv = nil end
+    if fly.bg then fly.bg:Destroy() fly.bg = nil end
+    
+    local char, hrp, hum = getChar()
+    if hrp then
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+    end
+    
+    if hum then
+        hum.PlatformStand = false
+        hum.AutoRotate = true
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+        task.delay(0.1, function()
+            if hum and hum.Parent then
+                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+            end
+        end)
+    end
+    
+    fly.ctrl = {f=0, b=0, l=0, r=0}
+end
+
+function ToggleFly(state)
+    if state == nil then state = not fly.enabled end
+    fly.enabled = state
+    local char, hrp, hum = getChar()
+    if not char or not hrp or not hum then return end
+
+    if fly.enabled then
+        cleanupFly()
+        hum.PlatformStand = true
+
+        local bv = Instance.new("BodyVelocity")
+        bv.Name = "FlyBV"
+        bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        bv.Velocity = Vector3.zero
+        bv.Parent = hrp
+        fly.bv = bv
+
+        local bg = Instance.new("BodyGyro")
+        bg.Name = "FlyBG"
+        bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+        bg.P = 9e4
+        bg.CFrame = hrp.CFrame
+        bg.Parent = hrp
+        fly.bg = bg
+
+        fly.inputBegan = UserInputService.InputBegan:Connect(function(input, gp)
+            if gp then return end
+            if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 1
+            elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = -1
+            elseif input.KeyCode == Enum.KeyCode.A then fly.ctrl.l = -1
+            elseif input.KeyCode == Enum.KeyCode.D then fly.ctrl.r = 1
+            end
+        end)
+
+        fly.inputEnded = UserInputService.InputEnded:Connect(function(input, gp)
+            if gp then return end
+            if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 0
+            elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = 0
+            elseif input.KeyCode == Enum.KeyCode.A then fly.ctrl.l = 0
+            elseif input.KeyCode == Enum.KeyCode.D then fly.ctrl.r = 0
+            end
+        end)
+
+        fly.conn = RunService.RenderStepped:Connect(function(dt)
+            if not fly.enabled then return end
+            local c, h, hu = getChar()
+            if not c or not h or not hu or hu.Health <= 0 then
+                fly.enabled = false
+                cleanupFly()
+                return
+            end
+
+            local moveDir = Vector3.zero
+            local cam = workspace.CurrentCamera.CFrame
+            local look = cam.LookVector
+            local right = cam.RightVector
+            local hasInput = (fly.ctrl.f + fly.ctrl.b ~= 0 or fly.ctrl.l + fly.ctrl.r ~= 0)
+
+            if hasInput then
+                moveDir = (look * (fly.ctrl.f + fly.ctrl.b) + right * (fly.ctrl.l + fly.ctrl.r))
+                if moveDir.Magnitude > 0 then
+                    moveDir = moveDir.Unit
+                end
+            end
+
+            local targetVel = moveDir * fly.speed
+            if fly.bv then fly.bv.Velocity = targetVel end
+            if fly.bg then fly.bg.CFrame = cam end
+        end)
+    else
+        cleanupFly()
+    end
+end
+
+
+-- ================= NOCLIP =================
+local noclip = {
+    enabled = false,
+    conn = nil
+}
+
+local function setNoclipParts(char, state)
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.CanCollide = state
+        end
+    end
+end
+
+function ToggleNoclip(state)
+    if state == nil then state = not noclip.enabled end
+    noclip.enabled = state
+    local char = LocalPlayer.Character
+    if not char then return end
+
+    if noclip.conn then
+        noclip.conn:Disconnect()
+        noclip.conn = nil
+    end
+
+    if noclip.enabled then
+        -- Сразу убираем коллизию у всех частей
+        setNoclipParts(char, false)
+
+        -- Следим за добавлением новых частей (аксессуары и т.п.)
+        noclip.conn = char.DescendantAdded:Connect(function(desc)
+            if desc:IsA("BasePart") then
+                desc.CanCollide = false
+            end
+        end)
+    else
+        -- Возвращаем коллизию
+        setNoclipParts(char, true)
+    end
+end
+
+
+-- ================= ОБРАБОТКА РЕСПАВНА =================
+LocalPlayer.CharacterAdded:Connect(function(char)
+    -- Отключаем флай
+    fly.enabled = false
+    cleanupFly()
+    
+    -- Переприменяем ноклип, если он был включён
+    if noclip.enabled then
+        task.wait(0.1) -- ждём, пока персонаж прогрузится
+        ToggleNoclip(true)
+    end
+end)
+
+-- WalkSpeed
+
+local WalkSpeedValue = 16
+local WalkSpeedEnabled = false
+local wsconn
+
+local function onCharacterWalkSpeed(char)
+	if WalkSpeedEnabled then
+		local hum = char:WaitForChild("Humanoid")
+		hum.WalkSpeed = WalkSpeedValue
+    	-- Отслеживаем изменение WalkSpeed
+    	wsconn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+			hum.WalkSpeed = WalkSpeedValue
+    	end)
+
+    	hum.Died:Connect(function()
+        	if wsconn then wsconn:Disconnect() end
+    	end)
+	end
+end
+
+-- Если персонаж уже загружен — применяем сразу
+if localPlayer.Character then
+	onCharacterWalkSpeed(LocalPlayer.Character)
+end
+
+-- Если персонаж перезагрузился (респавн) — применяем снова
+localPlayer.CharacterAdded:Connect(onCharacterWalkSpeed)
+
 -- UI
 
 ThemeManager:SetLibrary(Library)
@@ -3182,7 +4429,7 @@ SaveManager:SetFolder("femboy.gg/cfgs")
 
 local Window = Library:CreateWindow({
     Title = "femboy.gg",
-    Footer = "Ver. 0.2.3 Public beta • t.me/femboy_ggs",
+    Footer = "Ver. 0.2.4 Public beta • t.me/femboy_ggs",
     Icon = "paw-print",
     NotifySide = "Right",
     Animations = {
@@ -3744,6 +4991,8 @@ local LocalTracerToggleT = TracerToggleSettings:AddToggle("Tracer Local Only", {
 	end
 })
 
+setFollowerVisible(false)
+
 local BoykisserToggle = ExtraVisualsTab:AddToggle("Boykisser Enabled", {
 	Text = "Boykisser Enabled",
 	Default = false,
@@ -3781,7 +5030,6 @@ local SpeedGlitchToggle = MovementGroupBox:AddToggle("Speed Glitch Toggle", {
 	end
 })
 
-
 local SpeedGlitchSettings = SpeedGlitchToggle:AddSettings({
     Width = 220,
 })
@@ -3813,6 +5061,86 @@ local InvisKeybind = InvisToggle:AddKeyPicker("InvisKeybind", {
 	SyncToggleState = true,
     Callback = function(Value)
     end,
+})
+
+local FlyToggle = MovementGroupBox:AddToggle("FlyToggle", {
+    Text = "Enable Fly",
+    Default = false,
+	Callback = function(state)
+		ToggleFly(state)
+	end
+})
+
+local FlyKeybind = FlyToggle:AddKeyPicker("FlyKeybind", {
+    Default = "V",
+    Text = "Fly",
+    Mode = "Toggle",
+    Modes = { "Toggle", "Hold" },
+	SyncToggleState = true,
+    Callback = function(Value)
+    end,
+})
+
+local FlySettings = FlyToggle:AddSettings({
+    Width = 220,
+})
+
+local FlySpeedSlider = FlySettings:AddSlider("FlySpeedSlider", {
+    Text = "Speed",
+    Default = 50,
+    Min = 10,
+    Max = 250,
+    Rounding = 0,
+	Callback = function(value)
+		fly.speed = value
+	end
+})
+
+local NoclipToggle = MovementGroupBox:AddToggle("NoclipToggle", {
+    Text = "Enable Noclip",
+    Default = false,
+	Callback = function(state)
+		ToggleNoclip(state)
+	end
+})
+
+local NoclipKeybind = NoclipToggle:AddKeyPicker("NoclipKeybind", {
+    Default = "B",
+    Text = "Noclip",
+    Mode = "Toggle",
+    Modes = { "Toggle", "Hold" },
+	SyncToggleState = true,
+    Callback = function(Value)
+    end,
+})
+
+local WalkSpeedToggle = MovementGroupBox:AddToggle("WalkSpeed Toggle", {
+    Text = "Enable WalkSpeed",
+    Default = false,
+	Callback = function(state)
+		WalkSpeedEnabled = state
+		if state then
+		else
+		if wsconn then wsconn:Disconnect() end
+		localPlayer.Character:WaitForChild("Humanoid").WalkSpeed = game:GetService("StarterPlayer").CharacterWalkSpeed
+		end
+	end
+})
+
+local WalkSpeedSettings = WalkSpeedToggle:AddSettings({
+    Width = 220,
+})
+
+local WalkSpeedSpeedSlider = WalkSpeedSettings:AddSlider("WalkSpeedSpeedSlider", {
+    Text = "Speed",
+    Default = 16,
+    Min = 1,
+    Max = 150,
+    Rounding = 0,
+	Callback = function(value)
+	WalkSpeedValue = value
+	localPlayer.Character:WaitForChild("Humanoid").WalkSpeed = value
+	end
 })
 
 local TargetTabBox = Tabs.Troll:AddTabbox({
@@ -4768,6 +6096,14 @@ local EMobileButtons = {
 		invisT.enabled = not invisT.enabled
 		InvisToggle:SetValue(invisT.enabled)
 	end},
+	Fly = {"Fly", function(self)
+		ToggleFly(not fly.enabled)
+		FlyToggle:SetValue(fly.enabled)
+	end},
+	Noclip = {"Noclip", function(self)
+		ToggleNoclip(not noclip.enabled)
+		NoclipToggle:SetValue(noclip.enabled)
+	end},
 	KillAll = {"Kill All", function(self)
 		if not localPlayer.Backpack:FindFirstChild("Knife") and not localPlayer.Character:FindFirstChild("Knife") then return end
 		if localPlayer.Backpack:FindFirstChild("Knife") then localPlayer.Character:FindFirstChild("Humanoid"):EquipTool(localPlayer.Backpack:FindFirstChild("Knife")) end
@@ -4784,7 +6120,55 @@ local MobileButtons = {
 	Shoot = nil,
 	Invisibility = nil,
 	KillAll = nil,
+	Fly = nil,
+	Noclip = nil,
 }
+
+local MobileButtonsPoses = {}
+local LockConnections = {}
+
+MobileGroupBox:AddToggle("LockButtonsButton", {
+	Text = "Lock Buttons",
+	Default = false,
+	Callback = function(state)
+		for name, btn in pairs(MobileButtons) do
+			if btn then
+				-- Отключаем старое подключение, если оно уже было
+				if LockConnections[name] then
+					LockConnections[name]:Disconnect()
+					LockConnections[name] = nil
+				end
+
+				-- Если в твоем форке вдруг есть встроенные методы/свойства
+				if btn.SetLocked then
+					btn:SetLocked(state)
+				elseif btn.CanDrag ~= nil then
+					btn.CanDrag = not state
+				end
+
+				-- Находим сам UI-объект (Frame или TextButton) внутри таблицы кнопки
+				local uiObj = typeof(btn) == "Instance" and btn or (btn.Button or btn.Frame or btn.Holder)
+
+				if uiObj then
+					if state then
+						-- Запоминаем текущую позицию при блокировке
+						MobileButtonsPoses[name] = uiObj.Position
+
+						-- Возвращаем кнопку на место при любой попытке сдвига
+						LockConnections[name] = uiObj:GetPropertyChangedSignal("Position"):Connect(function()
+							if uiObj.Position ~= MobileButtonsPoses[name] then
+								uiObj.Position = MobileButtonsPoses[name]
+							end
+						end)
+					else
+						-- При разблокировке обновляем сохранённую позицию
+						MobileButtonsPoses[name] = uiObj.Position
+					end
+				end
+			end
+		end
+	end
+})
 
 MobileGroupBox:AddToggle("ShootMobileButton", {
     Text = "Shoot Button",
@@ -4826,6 +6210,36 @@ MobileGroupBox:AddToggle("KillAllMobileButton", {
 			if MobileButtons.KillAll then
 				MobileButtons.KillAll:Destroy()
 				MobileButtons.KillAll = nil
+			end
+		end
+	end
+})
+
+MobileGroupBox:AddToggle("FlyMobileButton", {
+    Text = "Fly Button",
+    Default = false,
+	Callback = function(state)
+		if state then
+			MobileButtons.Fly = Library:AddDraggableButton(table.unpack(EMobileButtons.Fly))
+		else
+			if MobileButtons.Fly then
+				MobileButtons.Fly:Destroy()
+				MobileButtons.Fly = nil
+			end
+		end
+	end
+})
+
+MobileGroupBox:AddToggle("NoclipMobileButton", {
+    Text = "Noclip Button",
+    Default = false,
+	Callback = function(state)
+		if state then
+			MobileButtons.Noclip = Library:AddDraggableButton(table.unpack(EMobileButtons.Noclip))
+		else
+			if MobileButtons.Noclip then
+				MobileButtons.Noclip:Destroy()
+				MobileButtons.Noclip = nil
 			end
 		end
 	end
@@ -5127,7 +6541,7 @@ TargetInfoGroupBox:AddButton({
     Text = "Fling",
     Icon = "skull",
     Func = function()
-		flingPlayer(SelectedTarget, false)
+		flingPlayer(SelectedTarget, true)
     end
 }):AddButton({
     Text = "Troll",
