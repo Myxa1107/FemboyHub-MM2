@@ -4,12 +4,13 @@
 femboy.gg x headshotees, hueta ebanaya
 ------------------------------------------------------------
 																																																														]]
-do
 local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
 local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
 local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
-
+pcall(function()
+	 loadstring(game:HttpGet("https://raw.githubusercontent.com/Myxa1107/FemboyHub-MM2/refs/heads/main/Rework/Emotes"))()
+end)
 print([[
 
 .   .                  .   .              ..  .   .     .   .            .  . 
@@ -2239,7 +2240,7 @@ local function createGhostClone(char)
 			desc.CanQuery = false
 			desc.CanTouch = false
 			desc.Massless = true
-			desc.Material = Enum.Material.ForceField
+			desc.Material = Enum.Material.Plastic
 			if desc.Name == "HumanoidRootPart" then
 				desc.Transparency = 1
 			else
@@ -2253,7 +2254,14 @@ local function createGhostClone(char)
 			desc.Transparency = 0.5
 		end
 	end
-
+	local deschl = Instance.new("Highlight")
+	deschl.FillColor = Color3.fromRGB(255, 150, 250)
+	deschl.OutlineColor = Color3.fromRGB(255, 150, 250)
+	deschl.FillTransparency = 0.5
+	deschl.OutlineTransparency = 0
+	deschl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	deschl.Enabled = true
+	deschl.Parent = clone
 	clone.Parent = workspace
 	ghostChar = char
 	return clone
@@ -4042,13 +4050,6 @@ if player.Character and FakeKnifeEnabled then
 end
 
 -- Fly
--- ============================================================
--- Standalone Fly (No Keybinds, No Ragdoll on disable)
--- ============================================================
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local LocalPlayer = Players.LocalPlayer
 
 local fly = {
     enabled = false,
@@ -4132,7 +4133,7 @@ function ToggleFly(state)
         bg.Parent = hrp
         fly.bg = bg
 
-        fly.inputBegan = UserInputService.InputBegan:Connect(function(input, gp)
+        fly.inputBegan = UIS.InputBegan:Connect(function(input, gp)
             if gp then return end
             if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 1
             elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = -1
@@ -4141,7 +4142,7 @@ function ToggleFly(state)
             end
         end)
 
-        fly.inputEnded = UserInputService.InputEnded:Connect(function(input, gp)
+        fly.inputEnded = UIS.InputEnded:Connect(function(input, gp)
             if gp then return end
             if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 0
             elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = 0
@@ -4157,8 +4158,9 @@ function ToggleFly(state)
                 fly.enabled = false
                 cleanup()
                 return
-            end
+			end
 
+			hu.PlatformStand = true
             local moveDir = Vector3.zero
             local cam = workspace.CurrentCamera.CFrame
 
@@ -4193,149 +4195,26 @@ LocalPlayer.CharacterAdded:Connect(function()
 end)
 
 -- Noclip
-
--- ============================================================
--- Standalone Fly + Noclip (No Keybinds)
--- ============================================================
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local LocalPlayer = Players.LocalPlayer
-
--- ================= FLY =================
-local fly = {
-    enabled = false,
-    speed = 50,
-    ctrl = {f=0, b=0, l=0, r=0},
-    bv = nil,
-    bg = nil,
-    conn = nil,
-    inputBegan = nil,
-    inputEnded = nil
-}
-
-local function getChar()
-    local char = LocalPlayer.Character
-    if not char then return nil end
-    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
-end
-
-local function cleanupFly()
-    if fly.conn then fly.conn:Disconnect() fly.conn = nil end
-    if fly.inputBegan then fly.inputBegan:Disconnect() fly.inputBegan = nil end
-    if fly.inputEnded then fly.inputEnded:Disconnect() fly.inputEnded = nil end
-    if fly.bv then fly.bv:Destroy() fly.bv = nil end
-    if fly.bg then fly.bg:Destroy() fly.bg = nil end
-    
-    local char, hrp, hum = getChar()
-    if hrp then
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        hrp.AssemblyAngularVelocity = Vector3.zero
-    end
-    
-    if hum then
-        hum.PlatformStand = false
-        hum.AutoRotate = true
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
-        task.delay(0.1, function()
-            if hum and hum.Parent then
-                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
-            end
-        end)
-    end
-    
-    fly.ctrl = {f=0, b=0, l=0, r=0}
-end
-
-function ToggleFly(state)
-    if state == nil then state = not fly.enabled end
-    fly.enabled = state
-    local char, hrp, hum = getChar()
-    if not char or not hrp or not hum then return end
-
-    if fly.enabled then
-        cleanupFly()
-        hum.PlatformStand = true
-
-        local bv = Instance.new("BodyVelocity")
-        bv.Name = "FlyBV"
-        bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-        bv.Velocity = Vector3.zero
-        bv.Parent = hrp
-        fly.bv = bv
-
-        local bg = Instance.new("BodyGyro")
-        bg.Name = "FlyBG"
-        bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-        bg.P = 9e4
-        bg.CFrame = hrp.CFrame
-        bg.Parent = hrp
-        fly.bg = bg
-
-        fly.inputBegan = UserInputService.InputBegan:Connect(function(input, gp)
-            if gp then return end
-            if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 1
-            elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = -1
-            elseif input.KeyCode == Enum.KeyCode.A then fly.ctrl.l = -1
-            elseif input.KeyCode == Enum.KeyCode.D then fly.ctrl.r = 1
-            end
-        end)
-
-        fly.inputEnded = UserInputService.InputEnded:Connect(function(input, gp)
-            if gp then return end
-            if input.KeyCode == Enum.KeyCode.W then fly.ctrl.f = 0
-            elseif input.KeyCode == Enum.KeyCode.S then fly.ctrl.b = 0
-            elseif input.KeyCode == Enum.KeyCode.A then fly.ctrl.l = 0
-            elseif input.KeyCode == Enum.KeyCode.D then fly.ctrl.r = 0
-            end
-        end)
-
-        fly.conn = RunService.RenderStepped:Connect(function(dt)
-            if not fly.enabled then return end
-            local c, h, hu = getChar()
-            if not c or not h or not hu or hu.Health <= 0 then
-                fly.enabled = false
-                cleanupFly()
-                return
-            end
-
-            local moveDir = Vector3.zero
-            local cam = workspace.CurrentCamera.CFrame
-            local look = cam.LookVector
-            local right = cam.RightVector
-            local hasInput = (fly.ctrl.f + fly.ctrl.b ~= 0 or fly.ctrl.l + fly.ctrl.r ~= 0)
-
-            if hasInput then
-                moveDir = (look * (fly.ctrl.f + fly.ctrl.b) + right * (fly.ctrl.l + fly.ctrl.r))
-                if moveDir.Magnitude > 0 then
-                    moveDir = moveDir.Unit
-                end
-            end
-
-            local targetVel = moveDir * fly.speed
-            if fly.bv then fly.bv.Velocity = targetVel end
-            if fly.bg then fly.bg.CFrame = cam end
-        end)
-    else
-        cleanupFly()
-    end
-end
-
-
--- ================= NOCLIP =================
 local noclip = {
     enabled = false,
-    conn = nil
+    conn = nil,
+    loopConn = nil,
+    savedStates = {} -- Здесь будем хранить изначальное состояние коллизии
 }
 
-local function setNoclipParts(char, state)
-    if not char then return end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then
-            part.CanCollide = state
-        end
-    end
-end
+-- Части тела, которым коллизия НИКОГДА не возвращается (руки и ноги)
+local permanentNoCollide = {
+    -- R6
+    ["Left Leg"] = true, ["Right Leg"] = true,
+    ["Left Arm"] = true, ["Right Arm"] = true,
+    -- R15 (Ноги)
+    ["LeftUpperLeg"] = true, ["LeftLowerLeg"] = true, ["LeftFoot"] = true,
+    ["RightUpperLeg"] = true, ["RightLowerLeg"] = true, ["RightFoot"] = true,
+    ["UpperLeg"] = true, ["LowerLeg"] = true, ["Foot"] = true,
+    -- R15 (Руки)
+    ["LeftUpperArm"] = true, ["LeftLowerArm"] = true, ["LeftHand"] = true,
+    ["RightUpperArm"] = true, ["RightLowerArm"] = true, ["RightHand"] = true,
+}
 
 function ToggleNoclip(state)
     if state == nil then state = not noclip.enabled end
@@ -4343,40 +4222,58 @@ function ToggleNoclip(state)
     local char = LocalPlayer.Character
     if not char then return end
 
-    if noclip.conn then
-        noclip.conn:Disconnect()
-        noclip.conn = nil
-    end
+    -- Очищаем старые подключения
+    if noclip.conn then noclip.conn:Disconnect() noclip.conn = nil end
+    if noclip.loopConn then noclip.loopConn:Disconnect() noclip.loopConn = nil end
 
     if noclip.enabled then
-        -- Сразу убираем коллизию у всех частей
-        setNoclipParts(char, false)
+        -- 1. ВКЛЮЧЕНИЕ: Сохраняем изначальное состояние и выключаем коллизию
+        table.clear(noclip.savedStates)
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                -- Запоминаем, была ли коллизия изначально (true или false)
+                noclip.savedStates[part] = part.CanCollide
+                -- Отключаем коллизию
+                part.CanCollide = false
+            end
+        end
 
-        -- Следим за добавлением новых частей (аксессуары и т.п.)
+        -- 2. Ловим новые части (например, если надеть шляпу во время ноклипа)
         noclip.conn = char.DescendantAdded:Connect(function(desc)
             if desc:IsA("BasePart") then
+                noclip.savedStates[desc] = desc.CanCollide
                 desc.CanCollide = false
             end
         end)
+
+        -- 3. Каждый кадр принудительно отключаем коллизию (обход сервера)
+        noclip.loopConn = RunService.Stepped:Connect(function()
+            if not noclip.enabled then return end
+            local currentChar = LocalPlayer.Character
+            if not currentChar then return end
+            
+            for _, part in ipairs(currentChar:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end)
     else
-        -- Возвращаем коллизию
-        setNoclipParts(char, true)
+        -- ВЫКЛЮЧЕНИЕ: Возвращаем коллизию
+        for part, originalState in pairs(noclip.savedStates) do
+            if part and part.Parent then
+                -- Если это рука или нога — всегда оставляем false
+                if permanentNoCollide[part.Name] then
+                    part.CanCollide = false
+                else
+                    -- Остальным возвращаем то, что было ДО включения ноклипа
+                    part.CanCollide = originalState
+                end
+            end
+        end
+        table.clear(noclip.savedStates)
     end
 end
-
-
--- ================= ОБРАБОТКА РЕСПАВНА =================
-LocalPlayer.CharacterAdded:Connect(function(char)
-    -- Отключаем флай
-    fly.enabled = false
-    cleanupFly()
-    
-    -- Переприменяем ноклип, если он был включён
-    if noclip.enabled then
-        task.wait(0.1) -- ждём, пока персонаж прогрузится
-        ToggleNoclip(true)
-    end
-end)
 
 -- WalkSpeed
 
@@ -4429,7 +4326,7 @@ SaveManager:SetFolder("femboy.gg/cfgs")
 
 local Window = Library:CreateWindow({
     Title = "femboy.gg",
-    Footer = "Ver. 0.2.4 Public beta • t.me/femboy_ggs",
+    Footer = "Ver. 0.2.5 Public beta • t.me/femboy_ggs",
     Icon = "paw-print",
     NotifySide = "Right",
     Animations = {
@@ -6116,7 +6013,19 @@ local EMobileButtons = {
 	end},
 }
 
-local MobileButtons = {
+local HttpService = game:GetService("HttpService")
+
+local FolderName = "femboy.gg"
+local FilePath = FolderName .. "/layout.json"
+
+local MobileButtonsPoses = {}
+local DragConnections = {}
+local LockConnections = {}
+local IsButtonsLocked = false
+local SavePending = false
+
+-- Внутреннее хранилище кнопок
+local _MobileButtons = {
 	Shoot = nil,
 	Invisibility = nil,
 	KillAll = nil,
@@ -6124,55 +6033,159 @@ local MobileButtons = {
 	Noclip = nil,
 }
 
-local MobileButtonsPoses = {}
-local LockConnections = {}
+-- Получение UI-объекта кнопки
+local function GetButtonUI(btn)
+	if not btn then return nil end
+	return typeof(btn) == "Instance" and btn or (btn.Button or btn.Frame or btn.Holder)
+end
+
+-- Сохранение в femboy.gg/layout.json (с защитой от спама при перетаскивании)
+local function SaveLayout()
+	if not writefile or SavePending then return end
+	SavePending = true
+
+	task.delay(0.25, function()
+		SavePending = false
+
+		if isfolder and makefolder and not isfolder(FolderName) then
+			makefolder(FolderName)
+		end
+
+		local data = {}
+		for name, pos in pairs(MobileButtonsPoses) do
+			if pos then
+				data[name] = {
+					XS = pos.X.Scale,
+					XO = pos.X.Offset,
+					YS = pos.Y.Scale,
+					YO = pos.Y.Offset,
+				}
+			end
+		end
+
+		writefile(FilePath, HttpService:JSONEncode(data))
+	end)
+end
+
+-- Загрузка из femboy.gg/layout.json
+local function LoadLayout()
+	if not (isfile and readfile and isfile(FilePath)) then return end
+
+	local success, decoded = pcall(function()
+		return HttpService:JSONDecode(readfile(FilePath))
+	end)
+
+	if success and type(decoded) == "table" then
+		for name, coords in pairs(decoded) do
+			local pos = UDim2.new(coords.XS or 0, coords.XO or 0, coords.YS or 0, coords.YO or 0)
+			MobileButtonsPoses[name] = pos
+
+			local uiObj = GetButtonUI(_MobileButtons[name])
+			if uiObj then
+				uiObj.Position = pos
+			end
+		end
+	end
+end
+
+-- Применение состояния блокировки к конкретной кнопке
+local function ApplyLockState(name, btn, locked)
+	if not btn then return end
+
+	if LockConnections[name] then
+		LockConnections[name]:Disconnect()
+		LockConnections[name] = nil
+	end
+
+	if btn.SetLocked then
+		btn:SetLocked(locked)
+	elseif btn.CanDrag ~= nil then
+		btn.CanDrag = not locked
+	end
+
+	local uiObj = GetButtonUI(btn)
+	if uiObj and locked then
+		if MobileButtonsPoses[name] then
+			uiObj.Position = MobileButtonsPoses[name]
+		else
+			MobileButtonsPoses[name] = uiObj.Position
+		end
+
+		LockConnections[name] = uiObj:GetPropertyChangedSignal("Position"):Connect(function()
+			if IsButtonsLocked and MobileButtonsPoses[name] and uiObj.Position ~= MobileButtonsPoses[name] then
+				uiObj.Position = MobileButtonsPoses[name]
+			end
+		end)
+	end
+end
+
+-- Автоматическая настройка кнопки при записи в MobileButtons
+local function SetupButton(name, btn)
+	if DragConnections[name] then
+		DragConnections[name]:Disconnect()
+		DragConnections[name] = nil
+	end
+	if LockConnections[name] then
+		LockConnections[name]:Disconnect()
+		LockConnections[name] = nil
+	end
+
+	if not btn then return end
+
+	local uiObj = GetButtonUI(btn)
+	if not uiObj then return end
+
+	if MobileButtonsPoses[name] then
+		uiObj.Position = MobileButtonsPoses[name]
+	else
+		MobileButtonsPoses[name] = uiObj.Position
+	end
+
+	DragConnections[name] = uiObj:GetPropertyChangedSignal("Position"):Connect(function()
+		if not IsButtonsLocked then
+			MobileButtonsPoses[name] = uiObj.Position
+			SaveLayout()
+		end
+	end)
+
+	ApplyLockState(name, btn, IsButtonsLocked)
+end
+
+-- Объявление таблицы MobileButtons с перехватом присваивания
+local MobileButtons = setmetatable({}, {
+	__index = _MobileButtons,
+	__newindex = function(_, key, value)
+		_MobileButtons[key] = value
+		SetupButton(key, value)
+	end,
+	__pairs = function()
+		return pairs(_MobileButtons)
+	end
+})
+
+-- Загружаем сохранённые координаты при старте
+LoadLayout()
 
 MobileGroupBox:AddToggle("LockButtonsButton", {
 	Text = "Lock Buttons",
 	Default = false,
 	Callback = function(state)
-		for name, btn in pairs(MobileButtons) do
+		IsButtonsLocked = state
+
+		-- При переключении подгружаем актуальные позиции из файла
+		LoadLayout()
+
+		for name, btn in pairs(_MobileButtons) do
 			if btn then
-				-- Отключаем старое подключение, если оно уже было
-				if LockConnections[name] then
-					LockConnections[name]:Disconnect()
-					LockConnections[name] = nil
-				end
-
-				-- Если в твоем форке вдруг есть встроенные методы/свойства
-				if btn.SetLocked then
-					btn:SetLocked(state)
-				elseif btn.CanDrag ~= nil then
-					btn.CanDrag = not state
-				end
-
-				-- Находим сам UI-объект (Frame или TextButton) внутри таблицы кнопки
-				local uiObj = typeof(btn) == "Instance" and btn or (btn.Button or btn.Frame or btn.Holder)
-
-				if uiObj then
-					if state then
-						-- Запоминаем текущую позицию при блокировке
-						MobileButtonsPoses[name] = uiObj.Position
-
-						-- Возвращаем кнопку на место при любой попытке сдвига
-						LockConnections[name] = uiObj:GetPropertyChangedSignal("Position"):Connect(function()
-							if uiObj.Position ~= MobileButtonsPoses[name] then
-								uiObj.Position = MobileButtonsPoses[name]
-							end
-						end)
-					else
-						-- При разблокировке обновляем сохранённую позицию
-						MobileButtonsPoses[name] = uiObj.Position
-					end
-				end
+				ApplyLockState(name, btn, state)
 			end
 		end
 	end
 })
 
 MobileGroupBox:AddToggle("ShootMobileButton", {
-    Text = "Shoot Button",
-    Default = false,
+	Text = "Shoot Button",
+	Default = false,
 	Callback = function(state)
 		if state then
 			MobileButtons.Shoot = Library:AddDraggableButton(table.unpack(EMobileButtons.Shoot))
@@ -6186,8 +6199,8 @@ MobileGroupBox:AddToggle("ShootMobileButton", {
 })
 
 MobileGroupBox:AddToggle("InvisMobileButton", {
-    Text = "Invisibility Button",
-    Default = false,
+	Text = "Invisibility Button",
+	Default = false,
 	Callback = function(state)
 		if state then
 			MobileButtons.Invisibility = Library:AddDraggableButton(table.unpack(EMobileButtons.Invisibility))
@@ -6201,8 +6214,8 @@ MobileGroupBox:AddToggle("InvisMobileButton", {
 })
 
 MobileGroupBox:AddToggle("KillAllMobileButton", {
-    Text = "Kill All Button",
-    Default = false,
+	Text = "Kill All Button",
+	Default = false,
 	Callback = function(state)
 		if state then
 			MobileButtons.KillAll = Library:AddDraggableButton(table.unpack(EMobileButtons.KillAll))
@@ -6216,8 +6229,8 @@ MobileGroupBox:AddToggle("KillAllMobileButton", {
 })
 
 MobileGroupBox:AddToggle("FlyMobileButton", {
-    Text = "Fly Button",
-    Default = false,
+	Text = "Fly Button",
+	Default = false,
 	Callback = function(state)
 		if state then
 			MobileButtons.Fly = Library:AddDraggableButton(table.unpack(EMobileButtons.Fly))
@@ -6231,8 +6244,8 @@ MobileGroupBox:AddToggle("FlyMobileButton", {
 })
 
 MobileGroupBox:AddToggle("NoclipMobileButton", {
-    Text = "Noclip Button",
-    Default = false,
+	Text = "Noclip Button",
+	Default = false,
 	Callback = function(state)
 		if state then
 			MobileButtons.Noclip = Library:AddDraggableButton(table.unpack(EMobileButtons.Noclip))
@@ -6554,6 +6567,5 @@ TargetInfoGroupBox:AddButton({
 		end
     end
 })
-end
 
 -- Ya ebal
